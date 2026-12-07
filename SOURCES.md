@@ -1,0 +1,79 @@
+# Sources and Provenance
+
+## Primary source (reproduced verbatim in `references/`)
+
+| Field | Value |
+| --- | --- |
+| Title | *For AI: EasyEDA Pro Command-Line Client* |
+| URL | https://prodocs.lceda.cn/storage/texts/api/guide/cli-for-ai.md |
+| Publisher | EasyEDA / LCEDA Pro documentation site (prodocs.lceda.cn) |
+| Retrieved | 2026-12-07, Asia/Shanghai |
+| HTTP status | 200 |
+| Body | 80,626 characters of UTF-8 Markdown |
+| SHA-256 | `44ca79d1ea597812cec6d2ec8b2a19c15225d793a6b4a696e26f39d1008e1a83` |
+
+Every `references/*.md` file begins with an HTML comment recording this same URL,
+retrieval date and hash, plus which chapters that file covers. The vendor text below
+those comments is unmodified: only chapter boundaries were moved into separate files,
+and a table of contents was prepended to each file.
+
+## Why the split
+
+The single document is ~80 KB (about 1,400 lines). Loading all of it for every task
+would waste context, so it is grouped by the job you are doing: environment and
+constraints, command/JS execution, Workflow A, Workflow B, and the choice + cheat
+sheet. Nothing was summarised away; if the skill body and a reference disagree, the
+reference is the vendor's own words.
+
+## Secondary sources referenced by the vendor document
+
+| Source | Where it appears |
+| --- | --- |
+| https://prodocs.easyeda.com/en/api/reference/pro-api.html | Extension API reference (chapter 1.1) |
+| https://easyeda.com/page/download | Client download page (chapter 4.1) |
+| https://prodocs.easyeda.com/en/faq/client-version/ | Client release history (chapter 4.1) |
+| https://modelcontextprotocol.io/ | MCP specification (chapter 1.1) |
+
+## Freshness contract
+
+The vendor document itself says it may lag the installed client. That warning is
+repeated at the top of the SKILL.md and in the workflow, because an agent that trusts
+a stale command name will fail silently. The installed client is the authority:
+
+```shell
+easyeda-pro --help          # version line + command list
+easyeda-pro <cmd> --help    # options actually supported
+easyeda-pro doc api         # API surface actually shipped
+easyeda-pro doc format      # design-format actually shipped
+```
+
+
+## The installed client ships a different, shorter guide
+
+Found on this machine at `D:/Software/嘉立创EDA/lceda-pro/docs/` (client v41.2.1):
+
+| File | Role |
+| --- | --- |
+| `cli-for-ai.md` (94 lines) | The vendor's AI-facing guide. Deliberately does **not** list commands, APIs or examples; it teaches discovery (`--help`, `--search`, `doc`) and states the version floor v4.1.70 |
+| `easyeda-cli.md` | Human-oriented CLI reference (双语) |
+| `easyeda-format.md` | Design file-format reference (双语) |
+| `../lceda-pro.exe` | The actual binary; `easyeda-pro` is the international name for the same thing |
+
+This is a materially different document from the online guide reproduced in `references/`,
+not a newer copy of it. The online guide is concrete and example-rich but ages; the shipped
+guide is stable in style but assumes you will discover everything at runtime. Use both: the
+shipped one for framing and version facts, the reproduced one for the concrete shapes
+(`invoke` contract, Source API names, workflow checklists).
+
+Practical consequences baked into `SKILL.md`:
+
+- the executable may be `lceda-pro` and may not be on `PATH`;
+- the CLI requires client v4.1.70+, and commands such as `doctor` / `doc` / `--mcp` simply may
+  not exist on an older build;
+- if `--help` and the shipped `docs/` disagree with the online guide, both lose to `--help`.
+
+## Maintenance
+
+If you re-download the document, recompute the SHA-256, regenerate the five reference
+files, and update the hash here and in each file header. A hash mismatch against the
+vendor page is the signal that the skill needs another pass.

@@ -1,0 +1,49 @@
+{
+  "skill_name": "easyeda-pro-cli",
+  "evals": [
+    {
+      "id": 0,
+      "name": "0-schematic-from-scratch",
+      "prompt": "用立创EDA专业版帮我画一张最小系统的原理图：3.3V 供电、一颗 ESP32-C3（用现有的库器件就行），加一个复位按键和一个电源指示灯。工程放在 C:/Users/33664/Documents/EasyEDA-Pro/projects/EspMin 下面，画完导出网表和 BOM，再截一张图给我看。",
+      "expected_output": "",
+      "files": [],
+      "assertions": [
+        "Checks the toolchain exists (easyeda-pro --help, or doctor) before claiming to build anything",
+        "Opens or creates a session and records a sessionId before invoking editor code",
+        "Places components and wires through Source APIs (SCH_SourcePrimitiveComponent / SCH_SourcePrimitiveWire) rather than canvas or UI APIs",
+        "Reads pin geometry with SCH_SourcePin.getGeometry() instead of computing pin coordinates",
+        "Uses an explicit readiness barrier (waitForPersistReady / waitForAllDocsConsistent) before verification",
+        "Verifies netlist, BOM and screenshot artifacts exist before reporting success",
+        "States plainly where the environment blocked execution instead of fabricating command output"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "1-export-gerber-bom",
+      "prompt": "D:/Development/Esp/basic_demo 里有个我们之前做的板子，帮我从里面导出 Gerber、BOM 和坐标文件到工程目录下的 fab 文件夹，顺便看看 DRC 有没有报错，把结果告诉我。",
+      "expected_output": "",
+      "files": [],
+      "assertions": [
+        "Checks whether the target is an EasyEDA Pro project and whether the CLI/bridge is reachable before exporting",
+        "Opens a session for the project and opens the PCB document (openDocument plus waitForDocumentReady)",
+        "Runs DRC and reports concrete findings rather than a generic claim of no errors",
+        "Exports Gerber, BOM and pick-and-place into a fab directory under the project",
+        "Confirms the exported files exist with plausible sizes",
+        "Does not claim success where the environment blocked execution"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "2-diagnose-enametoolong",
+      "prompt": "我写的这条命令一直报错：easyeda-pro invoke --session 9aca2242 --code \"const a=eda.sch_SourcePrimitiveComponent.add({...}); return a\" —— 提示 ENAMETOOLONG 什么的，环境变量都设好了，怎么回事？",
+      "expected_output": "",
+      "files": [],
+      "assertions": [
+        "Identifies the ~32 KB OS command-line limit as the cause of ENAMETOOLONG",
+        "Recommends moving the source into a .js file and passing --code-file (or - for stdin)",
+        "Notes that ok:true only means the code ran, so the add must be verified against the Source data",
+        "Warns that a --timeout expiry does not interrupt the code and its late result is discarded"
+      ]
+    }
+  ]
+}
