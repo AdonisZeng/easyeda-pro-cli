@@ -50,7 +50,9 @@ easyeda-pro doc format      # design-format actually shipped
 
 ## The installed client ships a different, shorter guide
 
-Found on this machine at `D:/Software/嘉立创EDA/lceda-pro/docs/` (client v41.2.1):
+The docs folder sits next to whatever executable the installer produced - on this machine
+`D:/lceda-pro/` for client v4.1.128, elsewhere the common `D:/Software/嘉立创EDA/` or
+`C:/Program Files/` layout. Locate it from the resolved executable, not from a hardcoded path:
 
 | File | Role |
 | --- | --- |
@@ -64,6 +66,20 @@ not a newer copy of it. The online guide is concrete and example-rich but ages; 
 guide is stable in style but assumes you will discover everything at runtime. Use both: the
 shipped one for framing and version facts, the reproduced one for the concrete shapes
 (`invoke` contract, Source API names, workflow checklists).
+
+## Where the reproduced guide is silent
+
+The Markdown guide reproduces the `mode/` command list but never explains the run mode, even
+though `mode` decides whether whole API families work at all. That detail lives in the client's
+own `mode query --help` / `mode switch --help`, and in the Chinese guide page
+`https://prodocs.lceda.cn/cn/api/guide/cli.html`. Verified on v4.1.128 and summarised in
+`SKILL.md`: the switch is global and immediate, it persists to `config.json`, online mode is
+fixed, and a fully offline client makes the network-backed library searches return
+`UNSUPPORTED`. Treat on-page Chinese text as a legitimate source when the Markdown is thin -
+the two render the same documentation set, and the HTML page is often the fuller one.
+
+The HTML page also carries the ready-made prompt the vendor suggests handing to an AI agent,
+and the PowerShell stdout caveat that the Markdown mentions only under "Shell notes".
 
 Practical consequences baked into `SKILL.md`:
 

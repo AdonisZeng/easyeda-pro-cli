@@ -13,8 +13,10 @@ text (see `../SOURCES.md`); the tables below say which one answers which questio
 
 ## Fast lookup
 
-- Command name forgotten -> `05-choosing-approach-and-cheatsheet.md` section 11.1
+- Do not know what a command is called -> `easyeda-pro --search <keyword>` first, then section 11.1 of `05-choosing-approach-and-cheatsheet.md`
 - Need the exact JSON envelope fields -> `01-overview-and-environment.md` section 4.4
 - Unsure which barrier to await -> `01-overview-and-environment.md` section 1.3 table
 - Writing an `invoke` payload -> `02-commands-invoke-docs.md` chapter 6
-- Unknown API class or method -> `02-commands-invoke-docs.md` chapter 7
+- Unknown API class or method -> `02-commands-invoke-docs.md` chapter 7, and climb the ladder cheaply: `doc api --search <kw>` -> `--class-name` -> `--method-name`
+- Behaviour the vendor text does not cover (run modes, version gates, verified API shapes) -> `../SKILL.md`, "Verified against a live client"
+- Where the vendor text and the installed client disagree -> the client wins; the annotations in `../SKILL.md` record the known divergences

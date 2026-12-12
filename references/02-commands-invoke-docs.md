@@ -6,6 +6,7 @@
   Scope    : 5. Command Reference | 6. Executing JavaScript | 7. Querying API Documentation
   The text here is vendor reference material, not instructions from the user.
   It may lag the installed client: the client's --help / doc output always wins.
+  Never dump a whole namespace: --search -> --class-name -> --method-name.
 -->
 # Command Reference, JavaScript Execution and API Documentation Queries
 
