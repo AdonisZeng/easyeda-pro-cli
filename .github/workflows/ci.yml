@@ -1,0 +1,51 @@
+name: tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.9", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      # The suite is deliberately offline: it must not need EasyEDA Pro installed. Anything
+      # that needs a live client is a manual check recorded in PLAYBOOK.md section 10, not a
+      # test that silently skips on a machine without the editor.
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Scripts are importable and self-documenting
+        run: |
+          python scripts/audit_epcb2.py --help
+          python scripts/triage_drc.py --help
+          python scripts/fab_gate.py --help
+
+      - name: Verify PCB driver --help
+        run: python scripts/verify_pcb.py --help
+
+      # The audit must reject a file it cannot parse rather than reporting zero findings.
+      # Exit 2 is "could not read"; a crash or a 0 would both be a regression.
+      - name: Unreadable input is reported, not swallowed
+        shell: bash
+        run: |
+          set +e
+          echo "not a record stream" > "$RUNNER_TEMP/broken.epcb2"
+          python scripts/audit_epcb2.py --input "$RUNNER_TEMP/broken.epcb2" --quiet
+          code=$?
+          echo "exit=$code"
+          test "$code" -eq 2

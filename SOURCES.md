@@ -57,12 +57,50 @@ Two other layers exist and are explicitly **not** vendor text:
 | Layer | Contents | Provenance |
 | --- | --- | --- |
 | `PLAYBOOK.md` | Verification loop, geometry-audit judgement, Windows/PowerShell traps, session and format facts, board-review output format | Measured on this machine against client 4.1.123; section 10 of the file records exactly what was run |
-| `scripts/` | `verify_pcb.py` / `verify_pcb.js` (pour rebuild + strict DRC), `audit_epcb2.py` (offline geometry audit), `export_fab.js` (Gerber/BOM/PnP) | Written against `doc api` signatures on the installed client, then exercised end to end |
+| `references/06-08` | The layout rule catalogue, per-module checklists and datasheet-to-layout conversion | Written by this skill from IPC standards, fab capability pages and vendor datasheets; every threshold is labelled 【官】 / 【测】 / 【惯】 |
+| `scripts/` | `verify_pcb.py` / `verify_pcb.js` (pour rebuild + strict DRC), `audit_epcb2.py` (offline geometry and connectivity audit), `triage_drc.py` (DRC root-cause clustering), `fab_gate.py` (Gerber-vs-project consistency), `export_fab.js` (Gerber/BOM/PnP) | Written against `doc api` signatures on the installed client, then exercised end to end against real boards |
 
 When `PLAYBOOK.md` and the client disagree, the client wins and the playbook is the file
 that needs fixing. When `references/` and the client disagree, the same is true - but the
 fix there is to re-download the vendor document and regenerate the hashes, not to edit the
 reproduced text.
+
+### `references/06-08` are ours, and say so
+
+The five vendor files and these three are deliberately distinguishable. `06-pcb-rules-core.md`,
+`07-pcb-module-checklists.md` and `08-datasheet-layout.md` are written by this skill. They
+carry a source label on every threshold:
+
+| Label | Meaning | Citation duty |
+| --- | --- | --- |
+| 【官】 | Stated by the vendor or a standards body | the source is named inline |
+| 【测】 | Measured by this skill on a named client version | reproducible with `scripts/`; the board and version are in `PLAYBOOK.md` section 10 |
+| 【惯】 | Industry practice or fab process capability | true for common processes, not universal; check the specific fab's capability page |
+
+Do not cite these three files as vendor documentation, and do not treat a 【惯】 threshold as
+a hard limit - the fab's own capability page wins, and it changes between processes and
+between revisions of the same process.
+
+## Third-party work consulted, and not copied
+
+The `lceda-layout-skill` project (github.com, a third-party PCB-layout skill for the same
+client) was read during development of the checks in `06-pcb-rules-core.md`. It carries **no
+licence file**, which means all rights reserved, so nothing from it was copied - not prose,
+not code, not rule tables. What was taken is the *shape* of the problem: which defects are
+worth checking on this client, and which ones are worth checking because nobody else does.
+
+Every threshold in this skill was then re-derived independently against a real board, and two
+of the reference project's rules turned out to be wrong in ways worth recording:
+
+| Their rule | What measurement showed |
+| --- | --- |
+| bottom-side pads mirror in X | mirror **Y**; X gives 53.5% trace-to-pad net agreement, Y gives 99.3% |
+| weighted cost score | the same 45-degree corner is charged as both `bends_45` and `noise_vertex`; on the reference board those counts were identical (967 each) and were 69% of the total |
+
+Their `dangling_stub_count` of 124 on a board where the correct transform gives 0 is the
+practical consequence of the first. Both are documented in `PLAYBOOK.md` section 10 rather
+than argued with, because the useful output is a correct number, not a review of someone
+else's project.
 
 ## The installed client ships a different, shorter guide
 

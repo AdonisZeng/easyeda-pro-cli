@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import audit_epcb2  # noqa: E402
+import fab_gate  # noqa: E402
+import triage_drc  # noqa: E402
 import verify_pcb  # noqa: E402
 
 
@@ -34,7 +36,9 @@ def record(rtype: str, body, rid: str | None = None, ticket: int = 1) -> str:
 
 
 def build_board(path: Path, lines: list[dict], components: list[tuple[str, dict]] = (),
-                footprint_pads: list[dict] = ()) -> None:
+                footprint_pads: list[dict] = (), vias: list[dict] = (),
+                pours: list[dict] = (), teardrops: list[dict] = (),
+                extra_footprints: dict[str, list[dict]] | None = None) -> None:
     """Write a minimal but structurally valid PCB source file."""
     out = []
     out.append(record("DOCHEAD", {"docType": "FOOTPRINT", "uuid": "fp1"}))
@@ -45,22 +49,52 @@ def build_board(path: Path, lines: list[dict], components: list[tuple[str, dict]
             "centerX": pad["x"], "centerY": pad["y"],
             "padOffsetX": 0, "padOffsetY": 0,
             "defaultPad": {"width": pad.get("w", 20), "height": pad.get("h", 20)},
+            "padAngle": pad.get("pad_angle", 0),
+            "hole": {"width": pad.get("hole", 0), "height": pad.get("hole", 0)},
         }, "p%d" % index))
+    for uuid, pads in (extra_footprints or {}).items():
+        out.append(record("DOCHEAD", {"docType": "FOOTPRINT", "uuid": uuid}))
+        for index, pad in enumerate(pads):
+            out.append(record("PAD", {
+                "num": str(index + 1),
+                "centerX": pad["x"], "centerY": pad["y"],
+                "padOffsetX": 0, "padOffsetY": 0,
+                "defaultPad": {"width": pad.get("w", 20), "height": pad.get("h", 20)},
+                "padAngle": pad.get("pad_angle", 0),
+                "hole": {"width": pad.get("hole", 0), "height": pad.get("hole", 0)},
+            }, "p%d" % index))
     out.append(record("DOCHEAD", {"docType": "PCB", "uuid": "pcb1"}))
     out.append(record("LAYER", {"layerId": 1, "layerType": "TOP", "layerName": "Top Layer", "use": True}))
     out.append(record("LAYER", {"layerId": 2, "layerType": "BOTTOM", "layerName": "Bottom Layer", "use": True}))
     for comp_id, body in components:
         out.append(record("COMPONENT", body, comp_id))
-        out.append(record("ATTR", {"parentId": comp_id, "key": "Footprint", "value": "fp1"}))
+        out.append(record("ATTR", {"parentId": comp_id, "key": "Footprint",
+                                   "value": body.get("_footprint", "fp1")}))
         out.append(record("ATTR", {"parentId": comp_id, "key": "Designator", "value": body.get("_ref", "U1")}))
     for index, line in enumerate(lines):
         out.append(record("LINE", line, "L%d" % index))
+    for index, via in enumerate(vias):
+        out.append(record("VIA", via, "V%d" % index))
+    for index, pour in enumerate(pours):
+        out.append(record("POUR", pour, "P%d" % index))
+    for index, teardrop in enumerate(teardrops):
+        out.append(record("TEARDROP", teardrop, "T%d" % index))
     path.write_text("".join(out), encoding="utf-8")
 
 
 def line(x1, y1, x2, y2, net="N1", layer=1, width=10):
     return {"netName": net, "layerId": layer, "startX": x1, "startY": y1,
             "endX": x2, "endY": y2, "width": width}
+
+
+def via(x, y, net="N1", drill=12, diameter=24):
+    return {"netName": net, "centerX": x, "centerY": y,
+            "holeDiameter": drill, "viaDiameter": diameter}
+
+
+def pour(net, layer, ring, width=8):
+    return {"netName": net, "layerId": layer, "width": width, "name": "P",
+            "path": [ring], "pourType": {"pourType": "SOLID", "fineness": 8}}
 
 
 class TestMilConversion(unittest.TestCase):
@@ -141,10 +175,10 @@ class TestAppendOnlyLog(unittest.TestCase):
 
 
 class TestGeometryChecks(unittest.TestCase):
-    def audit(self, lines, components=(), pads=()):
+    def audit(self, lines, components=(), pads=(), **kwargs):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "b.epcb2"
-            build_board(path, lines, list(components), list(pads))
+            build_board(path, lines, list(components), list(pads), **kwargs)
             documents, _ = audit_epcb2.parse_records(path)
             board = audit_epcb2.collect_board(audit_epcb2.pick_pcb_document(documents))
             footprints = audit_epcb2.collect_footprints(documents)
@@ -225,6 +259,223 @@ class TestGeometryChecks(unittest.TestCase):
         first = next(p for p in placed if p["num"] == "1")
         self.assertAlmostEqual(first["x_mm"], 0.0, places=3)
         self.assertAlmostEqual(first["y_mm"], 2.54, places=3)
+
+
+class TestPadPlacementConvention(unittest.TestCase):
+    """The transform every pad-based check stands on.
+
+    Mirroring the wrong axis does not crash - it silently reports hundreds of false
+    violations, which is exactly the failure that makes an audit tool useless. These tests
+    pin the convention measured on real files.
+    """
+
+    def footprint(self):
+        return {"name": "R", "pads": {
+            "1": {"num": "1", "x_mil": 100.0, "y_mil": 20.0, "width_mil": 20, "height_mil": 20},
+        }}
+
+    def test_top_side_is_plain_rotation(self):
+        placed = audit_epcb2.component_pads_mm(
+            {"x": 0, "y": 0, "angle": 90, "layerId": 1}, self.footprint())
+        pad = placed[0]
+        # (100, 20) rotated 90 CCW -> (-20, 100) mil
+        self.assertAlmostEqual(pad["x_mm"], audit_epcb2.mm(-20), places=4)
+        self.assertAlmostEqual(pad["y_mm"], audit_epcb2.mm(100), places=4)
+
+    def test_bottom_side_mirrors_y_not_x(self):
+        placed = audit_epcb2.component_pads_mm(
+            {"x": 0, "y": 0, "angle": 0, "layerId": 2}, self.footprint())
+        pad = placed[0]
+        # Mirror in Y: (100, 20) -> (100, -20). Mirroring X would give (-100, 20).
+        self.assertAlmostEqual(pad["x_mm"], audit_epcb2.mm(100), places=4)
+        self.assertAlmostEqual(pad["y_mm"], audit_epcb2.mm(-20), places=4)
+
+    def test_bottom_side_pad_rotation_subtracts(self):
+        footprint = {"name": "R", "pads": {
+            "1": {"num": "1", "x_mil": 0.0, "y_mil": 0.0, "width_mil": 20, "height_mil": 20,
+                  "pad_angle_deg": 30.0},
+        }}
+        top = audit_epcb2.component_pads_mm({"x": 0, "y": 0, "angle": 10, "layerId": 1}, footprint)
+        bottom = audit_epcb2.component_pads_mm({"x": 0, "y": 0, "angle": 10, "layerId": 2}, footprint)
+        self.assertAlmostEqual(top[0]["angle_deg"], 40.0, places=4)
+        self.assertAlmostEqual(bottom[0]["angle_deg"], -20.0 % 360.0, places=4)
+
+    def test_pad_distance_honours_rotation(self):
+        # A long thin pad rotated 90 degrees: a point 0.4 mm along +X is inside it.
+        pad = {"x_mm": 0.0, "y_mm": 0.0, "width_mm": 0.3, "height_mm": 1.2, "angle_deg": 90.0}
+        self.assertEqual(audit_epcb2.point_to_pad_distance(0.4, 0.0, pad), 0.0)
+        # Without the rotation it would be outside by 0.25 mm.
+        unrotated = dict(pad, angle_deg=0.0)
+        self.assertAlmostEqual(audit_epcb2.point_to_pad_distance(0.4, 0.0, unrotated), 0.25, places=4)
+
+    def test_agreement_detects_a_wrong_transform(self):
+        """A trace landing on the pad proves the convention; agreement reports it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "b.epcb2"
+            # Bottom-side part at the origin with one pad 100 mil along +X. With the correct
+            # Y mirror the pad stays at +X, so a trace ending there agrees on the net.
+            build_board(
+                path,
+                [line(0, 0, 100, 0, net="N1")],
+                [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 2, "_ref": "R1"})],
+                [{"x": 100, "y": 0}],
+            )
+            documents, _ = audit_epcb2.parse_records(path)
+            board = audit_epcb2.collect_board(audit_epcb2.pick_pcb_document(documents))
+            board["pad_nets"][("c1", "1")] = "N1"
+            result = audit_epcb2.pad_agreement(board, audit_epcb2.collect_footprints(documents))
+            self.assertEqual(result["hits"], 1)
+            self.assertEqual(result["agree"], 1)
+            self.assertEqual(result["agreement_pct"], 100.0)
+
+
+class TestEndpointChecks(unittest.TestCase):
+    """Dead stubs, side kisses, off-centre stops and duplicate segments."""
+
+    def audit(self, lines, components=(), pads=(), **kwargs):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "b.epcb2"
+            build_board(path, lines, list(components), list(pads), **kwargs)
+            documents, _ = audit_epcb2.parse_records(path)
+            board = audit_epcb2.collect_board(audit_epcb2.pick_pcb_document(documents))
+            footprints = audit_epcb2.collect_footprints(documents)
+            board["pad_nets"][("c1", "1")] = "N1"
+            board["pad_nets"][("c1", "2")] = "N1"
+            return audit_epcb2.audit(board, footprints)
+
+    def test_dead_stub_is_flagged(self):
+        # One pad at the origin; a trace that stops 5 mm away from anything.
+        report = self.audit(
+            [line(0, 0, 200, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0}, {"x": 100, "y": 0}],
+        )
+        self.assertEqual(report["counts"]["dangling"], 1)
+        self.assertEqual(report["findings"]["dangling"][0]["end"], "end")
+
+    def test_trace_ending_on_a_pad_is_not_a_stub(self):
+        report = self.audit(
+            [line(0, 0, 100, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0}, {"x": 100, "y": 0}],
+        )
+        self.assertEqual(report["counts"]["dangling"], 0)
+
+    def test_stub_checks_are_skipped_without_pad_geometry(self):
+        # A PCB-only file cannot tell a dead end from a pad, so it must stay silent rather
+        # than report every endpoint on the board.
+        report = self.audit([line(0, 0, 200, 0), line(200, 0, 400, 0)])
+        self.assertEqual(report["counts"]["dangling"], 0)
+        self.assertFalse(report["summary"]["pad_checks_enabled"])
+
+    def test_side_kiss_is_flagged_and_a_corner_join_is_not(self):
+        pads = [{"x": 0, "y": 0}, {"x": 100, "y": 0}]
+        component = [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})]
+        # A stub approaches the middle of a long trunk from the side and stops one
+        # half-width short of the trunk's centreline: copper touches, centrelines do not.
+        # 10 mil half-widths, a 10 mil gap to the trunk centreline.
+        kiss = self.audit(
+            [line(0, 0, 1000, 0, width=10), line(500, 60, 500, 10, width=10)],
+            component, pads,
+        )
+        self.assertGreaterEqual(kiss["counts"]["side_kiss"], 1)
+
+        # The same geometry with the stub meeting the trunk end to end is a corner.
+        corner = self.audit(
+            [line(0, 0, 1000, 0, width=10), line(1000, 0, 1000, 200, width=10)],
+            component, pads,
+        )
+        self.assertEqual(corner["counts"]["side_kiss"], 0)
+
+    def test_rim_stop_inside_a_pad_is_reported(self):
+        # A 100 mil (2.54 mm) pad spans 350-450 mil. The trace arrives from the far pad and
+        # stops 2 mil (0.05 mm) inside the near edge - touching the copper, not landing on it.
+        report = self.audit(
+            [line(400, 0, 48, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0, "w": 100, "h": 100}, {"x": 400, "y": 0, "w": 100, "h": 100}],
+        )
+        self.assertEqual(report["counts"]["off_center"], 1)
+        self.assertEqual(report["findings"]["off_center"][0]["kind"], "pad")
+        self.assertLess(report["findings"]["off_center"][0]["penetration_mm"], 0.12)
+
+    def test_deep_entry_into_a_pad_is_not_flagged(self):
+        # The same pad reached by a trace that drives right through to its centre.
+        report = self.audit(
+            [line(400, 0, 0, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0, "w": 100, "h": 100}, {"x": 400, "y": 0, "w": 100, "h": 100}],
+        )
+        self.assertEqual(report["counts"]["off_center"], 0)
+
+    def test_duplicate_segment_is_flagged(self):
+        report = self.audit(
+            [line(0, 0, 200, 0), line(0, 0, 200, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0}, {"x": 200, "y": 0}],
+        )
+        self.assertEqual(report["counts"]["duplicate"], 1)
+
+    def test_via_inside_a_small_passive_pad_is_flagged(self):
+        report = self.audit(
+            [line(0, 0, 100, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0, "w": 30, "h": 30}, {"x": 100, "y": 0, "w": 30, "h": 30}],
+            vias=[via(0, 0)],
+        )
+        self.assertEqual(report["counts"]["via_in_pad"], 1)
+
+    def test_via_on_a_through_hole_pad_is_not_via_in_pad(self):
+        report = self.audit(
+            [line(0, 0, 100, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "J1"})],
+            [{"x": 0, "y": 0, "w": 30, "h": 30, "hole": 20},
+             {"x": 100, "y": 0, "w": 30, "h": 30, "hole": 20}],
+            vias=[via(0, 0)],
+        )
+        self.assertEqual(report["counts"]["via_in_pad"], 0)
+
+    def test_wide_trace_between_pads_inside_a_pour_is_kept(self):
+        """A neck that reaches a pad is a connection, not a redundant stub."""
+        ring = [0, -500, "L", 1000, -500, 1000, 500, 0, 500, 0, -500]
+        report = self.audit(
+            [line(0, 0, 300, 0, width=40)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0, "w": 100, "h": 100}, {"x": 300, "y": 0, "w": 100, "h": 100}],
+            pours=[pour("N1", 1, ring)],
+        )
+        self.assertEqual(report["counts"]["buried_track"], 0)
+
+    def test_wide_trace_fully_inside_a_pour_is_flagged(self):
+        ring = [0, -500, "L", 1000, -500, 1000, 500, 0, 500, 0, -500]
+        report = self.audit(
+            [line(0, 0, 300, 0), line(300, 0, 700, 0, width=40), line(700, 0, 1000, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0, "w": 100, "h": 100}, {"x": 1000, "y": 0, "w": 100, "h": 100}],
+            pours=[pour("N1", 1, ring)],
+        )
+        self.assertEqual(report["counts"]["buried_track"], 1)
+
+    def test_nested_pour_is_flagged(self):
+        outer = [0, 0, "L", 2000, 0, 2000, 2000, 0, 2000, 0, 0]
+        inner = [200, 200, "L", 800, 200, 800, 800, 200, 800, 200, 200]
+        report = self.audit(
+            [line(0, 0, 100, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0}, {"x": 100, "y": 0}],
+            pours=[pour("GND", 1, outer), pour("GND", 1, inner)],
+        )
+        self.assertEqual(report["counts"]["nested_pour"], 1)
+
+    def test_orphan_teardrop_is_flagged(self):
+        report = self.audit(
+            [line(0, 0, 100, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0}, {"x": 100, "y": 0}],
+            teardrops=[{"netName": "N1", "layerId": 1, "refs": ["gone1", "gone2"],
+                        "path": [0, 0, "L", 10, 0, 10, 10, 0, 0]}],
+        )
+        self.assertEqual(report["counts"]["orphan_teardrop"], 1)
 
 
 class TestBaselineDiff(unittest.TestCase):
@@ -352,6 +603,200 @@ class TestDriverAgainstFakeCli(unittest.TestCase):
         report = verify_pcb.verify(project, str(cli), broken, None, 5000, False, False)
         self.assertTrue(report["session"]["closed"])
         self.assertEqual(verify_pcb.exit_code_for(report), verify_pcb.EXIT_BROKEN)
+
+
+class TestTriageDrc(unittest.TestCase):
+    """Clustering a DRC report is the difference between one fix and forty."""
+
+    def write(self, directory: Path, payload) -> Path:
+        path = directory / "drc.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return path
+
+    def test_reads_the_nested_report_shape_verify_pcb_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(Path(tmp), {"ok": True, "drc": {
+                "passed": False, "failedItems": 0,
+                "violations": [{"rule": "Clearance", "x": 1.0, "y": 2.0}],
+            }})
+            violations, context = triage_drc.load_violations(path)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0]["rule"], "Clearance")
+            # `failedItems` must survive into the context: a triage that drops it hides the
+            # fact that some rules never ran.
+            self.assertEqual(context["failedItems"], 0)
+
+    def test_reads_a_bare_array(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(Path(tmp), [{"type": "SilkOverPad"}])
+            violations, _ = triage_drc.load_violations(path)
+            self.assertEqual(violations[0]["rule"], "SilkOverPad")
+
+    def test_string_violations_are_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(Path(tmp), {"violations": ["something at (1.5, 2.5) is wrong"]})
+            violations, _ = triage_drc.load_violations(path)
+            self.assertEqual(violations[0]["rule"], "UNKNOWN")
+            self.assertEqual(violations[0]["x_mm"], 1.5)
+
+    def test_coordinates_are_recovered_from_the_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(Path(tmp), {"violations": [
+                {"rule": "Clearance", "message": "gap 0.1mm at (12.34, 56.78)"}]})
+            violations, _ = triage_drc.load_violations(path)
+            self.assertAlmostEqual(violations[0]["x_mm"], 12.34)
+            self.assertAlmostEqual(violations[0]["y_mm"], 56.78)
+
+    def test_nearby_violations_form_a_zone_and_far_ones_stay_singletons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            violations = [
+                {"rule": "Clearance", "x": 12.0, "y": 20.0},
+                {"rule": "Clearance", "x": 12.5, "y": 20.5},
+                {"rule": "Clearance", "x": 13.0, "y": 21.0},
+                {"rule": "SilkOverPad", "x": 80.0, "y": 60.0},
+            ]
+            path = self.write(Path(tmp), {"violations": violations})
+            parsed, _ = triage_drc.load_violations(path)
+            report = triage_drc.cluster(parsed, grid_mm=5.0, min_zone=3)
+            self.assertEqual(report["total"], 4)
+            self.assertEqual(report["zone_count"], 1)
+            self.assertEqual(report["zones"][0]["count"], 3)
+            self.assertEqual(report["singleton_count"], 1)
+
+    def test_unlocated_violations_are_reported_not_dropped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(Path(tmp), {"violations": [
+                {"rule": "Clearance"}, {"rule": "Clearance", "x": 1, "y": 1}]})
+            parsed, _ = triage_drc.load_violations(path)
+            report = triage_drc.cluster(parsed)
+            self.assertEqual(report["unlocated_count"], 1)
+            self.assertEqual(report["total"], 2)
+
+    def test_breaker_trips_after_two_attempts_without_a_drop(self):
+        result = triage_drc.breaker([41, 38, 38])
+        self.assertTrue(result["tripped"])
+
+    def test_breaker_stays_quiet_while_the_count_falls(self):
+        self.assertFalse(triage_drc.breaker([41, 38, 30])["tripped"])
+        self.assertFalse(triage_drc.breaker([41])["tripped"])
+
+    def test_budget_exhaustion_trips_the_breaker(self):
+        self.assertTrue(triage_drc.breaker([10, 9, 8], budget=3)["tripped"])
+
+    def test_exit_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            clean = self.write(directory, {"violations": []})
+            self.assertEqual(triage_drc.main(["--input", str(clean), "--json"]),
+                             triage_drc.EXIT_CLEAN)
+
+            found = directory / "found.json"
+            found.write_text(json.dumps({"violations": [{"rule": "Clearance", "x": 1, "y": 1}]}),
+                             encoding="utf-8")
+            self.assertEqual(triage_drc.main(["--input", str(found), "--json"]),
+                             triage_drc.EXIT_FINDINGS)
+            # History falls 5 -> 1 -> 1: the last two attempts did not improve, so the loop
+            # must stop instead of guessing a third time.
+            self.assertEqual(
+                triage_drc.main(["--input", str(found), "--history", "5,1", "--json"]),
+                triage_drc.EXIT_BREAKER)
+            # ...but a run that is still improving keeps going.
+            self.assertEqual(
+                triage_drc.main(["--input", str(found), "--history", "9,7", "--json"]),
+                triage_drc.EXIT_FINDINGS)
+            self.assertEqual(triage_drc.main(["--input", str(directory / "nope.json")]),
+                             triage_drc.EXIT_BROKEN)
+
+
+class TestFabGate(unittest.TestCase):
+    """A package that is from the wrong revision looks perfectly normal on its own."""
+
+    def make_project(self, directory: Path, width_mil=2440.94, height_mil=1653.54) -> Path:
+        path = directory / "Board.epcb2"
+        outline = [0, 0, "L", width_mil, 0, width_mil, height_mil, 0, height_mil, 0, 0]
+        build_board(
+            path,
+            [line(0, 0, 100, 0)],
+            [("c1", {"x": 0, "y": 0, "angle": 0, "layerId": 1, "_ref": "R1"})],
+            [{"x": 0, "y": 0}, {"x": 100, "y": 0}],
+            vias=[via(50, 0, drill=12, diameter=24)],
+        )
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(record("POLY", {"layerId": 11, "width": 10, "path": outline}, "outline1"))
+        return path
+
+    def make_gerber(self, directory: Path, width_mm: float, height_mm: float,
+                    drill_mm: float = 0.3048, copper_files: int = 2) -> Path:
+        package = directory / "gerbers"
+        package.mkdir()
+        # `%FSLAX45Y45*%` means 4 integer and 5 decimal digits, so one unit is 10^-5 mm.
+        scale = 100000
+        x = int(width_mm * scale)
+        y = int(height_mm * scale)
+        outline = ("%%FSLAX45Y45*%%\n%%MOMM*%%\nG04 outline*\nX0Y0D02*\n"
+                   "X%dY0D01*\nX%dY%dD01*\nX0Y%dD01*\nX0Y0D01*\nM02*\n" % (x, x, y, y))
+        (package / "BoardOutline.gko").write_text(outline, encoding="ascii")
+        drill = ("M48\nMETRIC\nT1C%g\n%%\nT1\nX1000Y1000\nM30\n" % drill_mm)
+        (package / "Board.drl").write_text(drill, encoding="ascii")
+        body = "G04 copper*\n" + ("X100000Y100000D01*\n" * 200)
+        for index in range(copper_files):
+            (package / ("copper%d.gtl" % index)).write_text(body, encoding="ascii")
+        return package
+
+    def test_matching_package_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            project = self.make_project(directory)
+            package = self.make_gerber(directory, 62.0, 42.0)
+            report = fab_gate.check(project, package)
+            self.assertTrue(report["passed"], report["findings"])
+            self.assertEqual(report["facts"]["outline_mm"], (62.0, 42.0))
+
+    def test_wrong_revision_is_caught_by_the_outline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            project = self.make_project(directory)
+            package = self.make_gerber(directory, 55.0, 42.0)
+            report = fab_gate.check(project, package)
+            self.assertFalse(report["passed"])
+            self.assertTrue(any(f["check"] == "outline" for f in report["findings"]))
+
+    def test_missing_drill_size_is_caught(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            project = self.make_project(directory)
+            package = self.make_gerber(directory, 62.0, 42.0, drill_mm=0.8)
+            report = fab_gate.check(project, package)
+            self.assertFalse(report["passed"])
+            self.assertTrue(any(f["check"] == "drill" for f in report["findings"]))
+
+    def test_outline_parser_reads_the_format_header_not_a_guess(self):
+        # 4.6 format in inches: a hard-coded 1e-5 scale would report a board 25x too small.
+        text = ("%FSLAX46Y46*%\n%MOIN*%\nX0Y0D02*\nX1000000Y0D01*\n"
+                "X1000000Y1000000D01*\nX0Y1000000D01*\nM02*\n")
+        measured = fab_gate.outline_bbox_mm(text)
+        self.assertAlmostEqual(measured[0], 25.4, places=2)
+        self.assertAlmostEqual(measured[1], 25.4, places=2)
+
+    def test_missing_outline_layer_is_fatal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            project = self.make_project(directory)
+            package = self.make_gerber(directory, 62.0, 42.0)
+            (package / "BoardOutline.gko").unlink()
+            report = fab_gate.check(project, package)
+            self.assertFalse(report["passed"])
+
+    def test_project_folder_resolves_to_its_pcb(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "pcb").mkdir()
+            self.make_project(directory / "pcb")
+            entry = directory / "Board.eprj3"
+            entry.write_text("{}", encoding="utf-8")
+            resolved = fab_gate.resolve_pcb_source(entry)
+            self.assertEqual(resolved.suffix, ".epcb2")
+            self.assertEqual(resolved.parent.name, "pcb")
 
 
 if __name__ == "__main__":

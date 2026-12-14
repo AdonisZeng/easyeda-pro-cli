@@ -121,7 +121,14 @@ headers. See `references/index.md` for the per-file map and `SOURCES.md` for the
 | "Build/export X in the editor" - schematic, PCB, DRC, netlist, BOM, Gerber | `references/03-workflow-a-extension-api.md` |
 | Generating `.eprj3` directly, bulk generation, diff-reviewable projects | `references/04-workflow-b-eprj3-files.md` |
 | Deciding between the two routes, or just needing a command name fast | `references/05-choosing-approach-and-cheatsheet.md` |
+| What a rule means, its threshold, and the measurement behind the threshold | `references/06-pcb-rules-core.md` |
+| The review must say something about design, not just geometry (power, decoupling, high-speed, analog, RF) | `references/07-pcb-module-checklists.md` |
+| A datasheet says "keep it close" and you need to turn that into millimetres | `references/08-datasheet-layout.md` |
 | Verifying a board, auditing routing geometry, Windows traps, reviewing someone else's board | `PLAYBOOK.md` (field notes, **not** vendor text) |
+
+`references/01`-`05` are verbatim vendor text. `06`-`08` are written by this skill and label
+every threshold 【官】 (official), 【测】 (measured here, on a named client version) or 【惯】
+(industry practice). Do not cite `06`-`08` as vendor documentation.
 
 Ready-made payloads, runnable without the editor where possible:
 
@@ -129,8 +136,15 @@ Ready-made payloads, runnable without the editor where possible:
 | --- | --- |
 | `scripts/verify_pcb.py` | open headless -> wait for tree -> open PCB -> rebuild pours -> strict DRC -> close session, one JSON verdict |
 | `scripts/verify_pcb.js` | the same editor-side logic as an `invoke` payload, for use inside a session you already have |
-| `scripts/audit_epcb2.py` | geometry audit of a `.epcb2` file with no editor: non-45, long 45, fragments, T junctions, trace-through-body |
+| `scripts/audit_epcb2.py` | geometry and connectivity audit of a `.epcb2` with no editor: off-angle, fragments, T junctions, trace-through-body, dead stubs, side kisses, rim stops, duplicates, via-in-pad, buried tracks, nested pours, orphan teardrops |
+| `scripts/triage_drc.py` | fold a DRC report into root causes: by rule, by 5 mm zone, by net, plus a repair-loop breaker |
+| `scripts/fab_gate.py` | check a Gerber package against the project it claims to be from: outline size, drill sizes, copper layer count |
 | `scripts/export_fab.js` | Gerber / BOM / pick-and-place export plus DRC for the open PCB |
+
+`audit_epcb2.py --agreement` reports the fraction of trace ends that land on a *same-net* pad.
+That number is a canary for the whole pad-placement convention: it is ≈99% on a board parsed
+correctly and collapses toward 50-75% if a client update changes how bottom-side parts are
+mirrored. Check it before trusting any pad-based finding.
 
 ## The working loop
 
@@ -180,10 +194,21 @@ in that canvas. Open the PCB document first.
 
 ### 3. Do the work in batched invocations
 
-Keep sources in `.js` files and pass `--code-file`. The OS command-line limit (~32 KB on Windows)
-is checked before the CLI starts, so an oversized `--code` dies at spawn with `ENAMETOOLONG` and
-no JSON envelope - an unhelpful failure that is easy to avoid. Batch large component sets at
-20-25 per call so the timeout budget stays honest, and raise `--timeout` for long exports.
+Keep sources in `.js` files and pass `--code-file`. Two different ceilings apply, and only one
+of them is the operating system's:
+
+| Path | Ceiling | What you see when you cross it |
+| --- | --- | --- |
+| `--code` | ~32,601 bytes on Windows, 8,191 through `cmd.exe` | `ENAMETOOLONG` at spawn, no JSON envelope at all |
+| `--code-file` | **1,048,576 bytes (1 MiB)** - enforced by the CLI itself | `{"ok":false,"error":{"code":"CODE_TOO_LARGE","message":"code exceeds 1048576 bytes"}}` |
+
+The 1 MiB limit is not in the vendor guide and is not an OS limit: it was measured by feeding
+`--code-file` a 1,224,010-byte payload, which the CLI rejected with `CODE_TOO_LARGE` before
+executing anything. A 1 MiB script is unusual but reachable when you generate a large batch
+from a data table, so split the batch rather than discovering the ceiling in production.
+
+Batch large component sets at 20-25 per call so the timeout budget stays honest, and raise
+`--timeout` for long exports.
 
 A `--timeout` expiry is not a cancellation. The CLI stops waiting and returns `REQUEST_TIMEOUT`,
 but the code inside the editor keeps running and its late result is thrown away. So after a
@@ -208,6 +233,38 @@ fabricate, also run `scripts/audit_epcb2.py` and report both numbers; the reason
 measured examples are in `PLAYBOOK.md` section 1.
 
 Never upgrade "DRC passed" into "the board is done". Say which checks you ran.
+
+#### The review-output contract
+
+When the task is to review a board, the output is a list of findings, not prose. Every
+finding carries four fields, and a finding missing one of them is not actionable and should
+be dropped rather than padded:
+
+```
+rule        CN-01                     a stable id from references/06-pcb-rules-core.md
+severity    P0 | P1 | P2              see the table below
+where       net GND, U8.3, (52.53, 15.72) mm, Top Layer
+action      delete the 1.04 mm stub from (52.53, 15.72) to (53.57, 15.72)
+```
+
+| Priority | Meaning | Response |
+| --- | --- | --- |
+| **P0** | The board is wrong: fails strict DRC, has ratlines, a dead stub, an orphan teardrop, a duplicate segment | Block the export. Fix before anything else. |
+| **P1** | The board works but is fragile: side kiss, rim stop, via in a small passive pad, a nested pour, a wide trace buried in its own pour | Fix in this revision if the change is local; otherwise record it as accepted risk. |
+| **P2** | Readability and consistency: off-angle segments, long diagonals, fragments, T junctions | Fix when touching that area; do not hold the board for these. |
+
+The `action` must be executable without further questions. "Check the ground plane" is not an
+action; "move C14.2 by 0.4 mm toward U3.5" is. If you cannot state the action, you have not
+diagnosed the finding yet - go back and measure, or drop it.
+
+Sort the list P0 first. Do not compute a weighted total score: it is not comparable between
+boards, and `references/06-pcb-rules-core.md` records a published rule set where the same
+45-degree corner was charged under two different rule IDs and became 69% of the total.
+Report counts and findings; compare the same board before and after (`--baseline`).
+
+**Say what you did not check.** Schematic-dependent checks - pull-up values, I2C address
+conflicts, current budget, reference-plane splits - cannot be done from a `.epcb2` alone.
+A review that names its limits is usable; one that implies full coverage is not.
 
 ### 5. Close what you opened
 
@@ -279,6 +336,27 @@ it before inventing a destination.
 and reports each problem with a line number, a field and a hint. A write defect caught this way
 costs one command; the same defect caught by the editor costs a project that will not load.
 `--lenient` downgrades missing fields to warnings for legacy files.
+
+**Back up before the first write, and gate `save()` on the board being legal.** Two habits,
+both cheap, both of which have already saved a real board:
+
+1. **Copy the project directory before any scripted write.** `.eprj3` is a folder of records
+   the editor rewrites in place; there is no undo across a session boundary. A dated copy
+   (`MyBoard.backup-20261214/`) costs a second and is the only rollback that works.
+2. **Do not let a script end in `save()` unconditionally.** Gate it:
+
+   ```javascript
+   const drc = await eda.pcb_Drc.check(true, false, true);   // strict
+   const ratlines = await eda.pcb_Document.getRatlines({});
+   if (!drc.passed || (ratlines?.length ?? 0) > 0) {
+     return { saved: false, drc: drc.passed, ratlines: ratlines?.length ?? 0 };
+   }
+   await eda.pcb_Document.save();
+   ```
+
+   An unconditional save turns a failed experiment into the project's current state. The
+   gate makes "the script ran" and "the board is now worse" different outcomes, which is the
+   whole point of running a script instead of clicking.
 
 **Confirm what only the user can decide.** Target project directory, what to build or export,
 new project versus modify existing, and naming values such as the project friend name. Inventing
@@ -375,6 +453,37 @@ the empty string, or a `DELETE_DOC` marker. Counting lines instead of folding th
 double-counts every edited primitive and resurrects every deleted one. A heavily edited
 project carries several times more records than it has live primitives.
 
+**A bottom-side footprint is mirrored in Y, not X.** Getting this wrong is silent: the pads
+land on plausible coordinates, so nothing errors, and every pad-based check then reports
+phantom defects. Measured on a 6-layer board that passes strict DRC, checking whether trace
+ends land on a *same-net* pad:
+
+| Transform | Agreement |
+| --- | --- |
+| mirror Y (correct) | 274 / 276 = **99.3%** |
+| no mirror | 200 / 276 = 72.5% |
+| mirror X (a plausible-looking mistake) | 147 / 275 = 53.5% |
+
+The order of operations is: mirror the pad offset in Y for bottom-side parts, rotate by the
+component angle, translate to the component origin. The pad's own `padAngle` becomes
+`angle + padAngle` on the top side and `angle - padAngle` on the bottom. Containment must use
+the rotated rectangle - an axis-aligned bounding box marks hundreds of normal terminations as
+"off centre" on a clean board.
+
+`scripts/audit_epcb2.py --agreement` reports this number on any file. Run it first after a
+client update: it turns a silent format change into a number you can see.
+
+**A `POUR.path` is rings of tokens, and a `POLY` path is flat with `ARC` commands.** A pour's
+`path` is a list of rings, each ring `[x, y, 'L', x, y, ...]`; an outline `POLY` is one flat
+list that also contains `'ARC'` tokens followed by a sweep angle and an end point. Slicing
+either as `range(0, len, 2)` desynchronises every coordinate after the first token, and a
+rounded board corner sampled only at its endpoints shrinks the measured board. Tessellate
+arcs; do not treat them as chords.
+
+**A teardrop's `refs` are not all record ids.** A pad reference is a composite
+`<componentId><localPadId>` string, so resolving refs against record ids alone reports every
+pad teardrop as an orphan. Check both.
+
 When in doubt, write a throwaway probe script, run it with `--code-file`, and read the real
 shape back. A probe costs one invocation; a wrong assumption costs a silent corruption.
 
@@ -399,6 +508,12 @@ shape back. A probe costs one invocation; a wrong assumption costs a silent corr
 | `$x = & lceda-pro ...` yields nothing | PowerShell stdout trap; pipe through `Out-String`, or call from Python |
 | `UnicodeEncodeError` after a successful run | printing UTF-8 JSON to a GBK console; write files as `utf-8-sig`, set `sys.stdout.reconfigure(errors="replace")` |
 | `checkDetailed` says 0 but `failedItems > 0` | the DRC result is incomplete; some rules never ran - not a clean board |
+| `CODE_TOO_LARGE` with `--code-file` | the CLI's own 1 MiB payload ceiling, not the OS limit - split the batch |
+| Audit reports hundreds of dead stubs on a board that passes DRC | the pad transform is wrong (mirror Y, not X) - check `--agreement`, expect ≈99% |
+| Every teardrop reported as an orphan | refs resolved against record ids only; pad refs are `<componentId><localPadId>` |
+| Pour or outline geometry comes out as nonsense coordinates | `path` sliced as flat pairs; it carries `'L'` / `'ARC'` tokens |
+| A deleted primitive reappears | reading the append-only record log as a snapshot; fold by highest `ticket` |
+| A `save()` turned a failed experiment into the current state | no DRC/ratline gate before saving, and no backup taken first |
 
 ## Provenance
 

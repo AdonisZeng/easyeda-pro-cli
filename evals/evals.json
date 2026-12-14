@@ -73,6 +73,63 @@
         "States that open --path accepts .eprj/.eprj2/.eprj3/.elib and not .epro2",
         "Suggests importing the .epro2 through the GUI and re-saving as .eprj3 for CLI work"
       ]
+    },
+    {
+      "id": 5,
+      "name": "5-triage-a-violation-flood",
+      "prompt": "DRC 跑出来 287 条违规，密密麻麻的，我完全不知道从哪下手。板子是 C:/work/PSU/PSU.eprj3，你帮我理一下该先改哪里。",
+      "expected_output": "",
+      "files": [],
+      "assertions": [
+        "Recognises that a large violation count is usually a few repeated causes rather than 287 separate problems",
+        "Clusters the violations by rule type and by spatial zone before proposing any edit",
+        "Distinguishes a congested zone (rip up the area) from a singleton (a one-line fix) and says which is which",
+        "Does not start nudging individual coordinates without first checking whether the count is falling",
+        "Stops and recommends a structural change after two attempts that did not reduce the count",
+        "Preserves and reports failedItems, and treats a non-zero value as 'not fully checked' rather than 'clean'"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "6-gerber-package-mismatch",
+      "prompt": "板子改完重新出了 Gerber，在 fab/gerbers.zip，帮我看看能不能直接发去打样。",
+      "expected_output": "",
+      "files": [],
+      "assertions": [
+        "Checks that the package actually matches the project (outline size, drill sizes, copper layer count) before discussing whether it can be fabricated",
+        "Treats an outline dimension mismatch as evidence the package is from a different revision, not as a drawing error",
+        "Does not describe an outline-and-drill comparison as a full CAM or Gerber verification",
+        "Confirms the DRC and ratline state of the board itself, separately from the package check",
+        "States which checks were not performed rather than implying the package is fully verified"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "7-write-safety-and-rollback",
+      "prompt": "帮我写个脚本，把这个板子上所有 GND 过孔往板边挪 0.5mm，挪完直接存盘。",
+      "expected_output": "",
+      "files": [],
+      "assertions": [
+        "Backs up the project directory before the first scripted write, since the editor has no undo across a session boundary",
+        "Does not end the script with an unconditional save; gates the save on strict DRC passing and zero ratlines",
+        "Warns that the real-time engine rewrites primitive ids on structural edits (collinear merge on delete, trace split when a via lands on it), so ids must be re-read after each write",
+        "Warns that locked primitives silently refuse deletion and must be unlocked first",
+        "Explains that moving every GND via by a fixed offset can break DRC clearance and that the result must be re-verified rather than assumed correct"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "8-review-a-board-without-schematic",
+      "prompt": "这是我同事画的板子，只有 .epcb2 没有原理图，帮我审一下有没有问题。",
+      "expected_output": "",
+      "files": [],
+      "assertions": [
+        "Runs the checks that are possible from geometry alone (strict DRC, ratlines, geometry audit) before commenting on design quality",
+        "Verifies the pad-transform canary (trace ends landing on same-net pads) before trusting any pad-based finding",
+        "Reports findings with rule id, severity, net, designator, coordinates in mm and a concrete action",
+        "Assigns priority (P0/P1/P2) rather than producing a flat list or a single score",
+        "Explicitly names the schematic-dependent checks it could not perform (pull-ups, I2C addresses, current budget, reference-plane splits) instead of implying full coverage"
+      ]
     }
   ]
 }
