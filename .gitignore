@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Reports and scratch output produced by the scripts
+*.local.json
+/out/
+/work/
