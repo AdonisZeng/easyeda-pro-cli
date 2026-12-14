@@ -53,6 +53,11 @@ skill's own, not the client's.
   explicit mirror-Y unit test), the triage clustering and breaker, and the fab gate.
 - **`.github/workflows/ci.yml`** — offline test suite on Linux and Windows, Python 3.9 and
   3.12, plus a check that an unparseable file exits 2 rather than reporting zero findings.
+  Green on all four cells as of `e613ea9`. Two things had to be fixed to get there, both
+  recorded in the workflow file: this repository is **SHA-256**, so `actions/checkout` below
+  v6.0.3 dies at the fetch step with `couldn't find remote ref <64-hex sha>` before a single
+  test runs; and `ubuntu-latest` is now 26.04, which has no Python 3.9 build, so that one
+  cell is pinned to `ubuntu-22.04`.
 
 ### Changed
 
