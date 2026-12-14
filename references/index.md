@@ -6,7 +6,7 @@ Two kinds of file live here, and they carry different authority:
 
 - **`01`–`05`** are verbatim vendor text (see `../SOURCES.md`). If the skill body and one of
   these disagree, the vendor's own words win.
-- **`06`–`08`** are written by this skill. They are our reading of IPC standards, fab
+- **`06`–`09`** are written by this skill. They are our reading of IPC standards, fab
   capability pages and vendor datasheets, with every threshold labelled 【官】 (official),
   【测】 (measured by us, on a named client version) or 【惯】 (industry practice). They are
   not vendor documentation and should not be cited as such.
@@ -28,6 +28,7 @@ Two kinds of file live here, and they carry different authority:
 | `06-pcb-rules-core.md` | The rule catalogue: IDs, thresholds, severities, what each check detects, and the measured numbers behind each threshold | Reviewing a board, writing a review, or changing a threshold in `audit_epcb2.py` |
 | `07-pcb-module-checklists.md` | Per-module checklists: buck/boost, LDO, decoupling, USB, I²C, SPI, analog front end, RF, connectors — plus the order of operations for reviewing a board you did not design | The review needs to say something about *design*, not just geometry |
 | `08-datasheet-layout.md` | Turning a datasheet's layout guidance into board constraints: the five kinds of constraint, how each converts, which are checkable and which are not | The board has a datasheet-governed part (regulator, radio module, ADC) and you need to check its placement |
+| `09-schematic-drawing.md` | Placing components, net flags and net ports by script: the two API families, the Y-up coordinate system, flag orientation from pin rotation, module boxes, and eight traps | You are authoring a sheet rather than reviewing one |
 
 ## Fast lookup
 
@@ -41,6 +42,7 @@ Two kinds of file live here, and they carry different authority:
 - What does `CN-01` mean and what threshold does it use -> `06-pcb-rules-core.md`
 - Is the input capacitor close enough -> `07-pcb-module-checklists.md`, "Power - buck / boost"
 - The datasheet says "keep it close" - how close -> `08-datasheet-layout.md`
+- Where does the net flag go, and which way does it point -> `09-schematic-drawing.md` §4
 
 ## Which script answers which question
 
@@ -49,5 +51,7 @@ Two kinds of file live here, and they carry different authority:
 | Does the board pass strict DRC, and are there ratlines left? | `scripts/verify_pcb.py` |
 | Is the copper geometry readable — fragments, off-angle segments, dead stubs? | `scripts/audit_epcb2.py` |
 | Are the pads being placed correctly at all? | `scripts/audit_epcb2.py --agreement` |
+| Does the net topology say something the board will regret — split names, lonely nets, shorted 0R, unpoured rails? | `scripts/electrical_check.py` |
+| I need to hand this review to someone who will not run any of these scripts | `scripts/report_html.py` |
 | Where do I start with 300 DRC violations? | `scripts/triage_drc.py` |
 | Is this Gerber package actually from this board? | `scripts/fab_gate.py` |
