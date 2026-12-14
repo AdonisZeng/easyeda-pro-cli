@@ -29,7 +29,7 @@ cannot be diffed. The scheme is `AREA-NN`:
 | `CN` | connectivity | `scripts/audit_epcb2.py` (offline) |
 | `CU` | copper structure | `scripts/audit_epcb2.py` (offline) |
 | `DF` | design for manufacture | `scripts/audit_epcb2.py` + official DRC |
-| `EL` | electrical integrity | official DRC + `scripts/verify_pcb.js` |
+| `EL` | electrical integrity / net topology | `scripts/electrical_check.py` (offline) + official DRC + `scripts/verify_pcb.js` |
 
 ## The two gates
 
@@ -157,7 +157,11 @@ which is the signature of a hand-placed part that was later rotated.
 **Catches** two segments with identical endpoints on the same net and layer.
 **Why** Double copper. It doubles the effective width on that span, breaks any impedance
 target silently, and usually means an edit was applied twice.
-**Severity** blocking (it is unambiguous, and it is always a mistake).
+**Severity** advisory.
+> **Why not blocking.** Doubling the width on a power neck is a legitimate, if ugly, way to
+> meet a current target, and a duplicated segment is never a connectivity risk — the netlist
+> is right either way. It is reported because it is usually an accident, not because it is
+> always wrong. The script's `blocking` list is the authority; this paragraph explains it.
 **Check** `audit_epcb2.py` → `duplicate`.
 
 ### CN-05 · Unrouted ratline
@@ -218,6 +222,10 @@ is gone.
 `<componentId><localPadId>` whose owning component still exists. Checking only record ids
 reports every pad teardrop as an orphan.
 **Severity** blocking.
+> **Why blocking.** An orphan teardrop means the file was edited outside the editor, or a
+> `keepTear` primitive outlived its anchor. Either way the file no longer describes what the
+> editor would have produced, and every later check is reading a state the editor cannot
+> reproduce. The defect is cheap to fix but expensive to *trust past*.
 **Check** `audit_epcb2.py` → `orphan_teardrop`.
 
 ### CU-05 · Return via distance
@@ -257,15 +265,40 @@ this skill does offline. Listed so the boundary is explicit rather than implied.
 
 | ID | Catches | Where |
 | --- | --- | --- |
-| EL-01 | Net with a single pin (a net that goes nowhere) | netlist diff |
+| EL-01 | Net with a single pin (a net that goes nowhere) | **`scripts/electrical_check.py`** — automated |
 | EL-02 | Differential pair length mismatch | `PCB_Document` net length + manual |
 | EL-03 | Reference plane split under a signal | requires stackup + pour inspection |
 | EL-04 | Decoupling capacitor too far from its pin | requires the schematic's intent |
 | EL-05 | Current density above the trace's rating | requires a current estimate you do not have |
+| EL-06 | Two net names that fold to the same string | **`scripts/electrical_check.py`** — automated |
+| EL-07 | A 0R jumper that is shorted or bridges two grounds | **`scripts/electrical_check.py`** — automated |
+| EL-08 | A supply net carried only by traces while other nets are poured | **`scripts/electrical_check.py`** — automated |
+| EL-09 | A pour whose net no pad on the board uses | **`scripts/electrical_check.py`** — automated |
 
-EL-01 through EL-05 are **not** automated here. Do not claim they were checked. If a review
+**EL-01 and EL-06 through EL-09 are automated** in `scripts/electrical_check.py`; it reads the
+same `.epcb2` as `audit_epcb2.py` and needs no editor. Run it before the geometry audit: a
+topology finding usually explains a cluster of geometry findings, not the other way round.
+
+**EL-02 through EL-05 are not automated here.** Do not claim they were checked. If a review
 needs them, say which ones were skipped and why — a review that quietly omits half its scope
-is worse than one that names its limits.
+is worse than one that names its limits. `electrical_check.py` follows the same discipline
+internally: a check whose input is missing reports `skipped` with a reason and never appears
+in `checks_run`.
+
+### What is *not* decidable from a `.epcb2`
+
+The review skill published by the vendor (`easyeda-schematic-review-skill`) carries 55 rules
+keyed on **pin names** — "is EN pulled to a default level", "is that electrolytic reversed",
+"does the flyback diode point the right way", "are the connector's power pins all wired".
+Those are good rules and they cannot run here: a `.epcb2` `PAD` record carries `num` and never
+a name, so a pin's *function* is simply absent from the file. Any check that inferred "pin 5
+is EN" from the number would be inventing evidence, and it would be right just often enough
+to be trusted and wrong often enough to hurt.
+
+Those checks belong on the schematic side, where `sch_SourcePin.getGeometry()` and the symbol
+carry the name, or on a netlist exported from the editor
+(`sch_ManufactureData.getNetlistFile`). Say so when a review is asked for one of them; do not
+approximate it from pad numbers.
 
 ---
 

@@ -45,6 +45,21 @@ still leave you hunting for the signature you needed. Go `--search <keyword>` ->
 format the same way. Method entries usually carry a directly runnable `example` field, which
 beats inferring a call from the parameter list - check for it before deriving anything.
 
+Two limits make a naive search fail without telling you why:
+
+- **`--search` returns at most 50 matches.** `total` in the envelope is the real count; when it
+  exceeds 50 the list is truncated, so a class you know exists can appear to be missing. Narrow
+  the keyword, or prefix it with a namespace (`SCH_`, `PCB_`, `DMT_`, `LIB_`, `SYS_`).
+- **`--search` is mutually exclusive with the narrowing flags.** Combining it with
+  `--class-name` or `--method-name` is rejected, not merged.
+
+If a full listing is genuinely unavoidable, redirect it to a file under the project's `tmp/` and
+read back only the lines you need. That is the escape hatch; it is not the first move.
+
+Two other field facts that matter when you read the output: class entries expose `name`,
+`comment`, `visibility` and `hasRemarks`; an enum's `values` carry a **`writeAs`** column, and
+that spelling - not the member name - is what you type in code.
+
 ## Finding the executable
 
 **One product, two regional names.** 嘉立创EDA专业版 (mainland) and EasyEDA Pro
@@ -95,6 +110,21 @@ function Find-EdaClient {
 }
 ```
 
+Two refinements the official `easyeda-cli-skill` detector makes, and that a hand-rolled probe
+gets wrong:
+
+- **"Exists" is not "speaks".** Probe with `--help` and require exit 0 plus a `Usage:` /
+  `Commands:` line before treating a candidate as usable. A file that exists but cannot run is
+  a broken install, not a client.
+- **A bad `PATH` entry must not mask a good install.** If the `PATH` candidate fails its probe
+  but another candidate succeeds, use the other one and say so, rather than reporting "not
+  installed". This is the same failure as the PowerShell stdout trap below, wearing a different
+  hat.
+
+`FileVersion` is only a rough string - it is the installer's, not the editor's. For a gate,
+read the version from `--help`'s first line (`JLCEDA Pro 4.1.128.eafc08c8`), or from the API
+(see "Version floor").
+
 On a POSIX shell the same order is `command -v easyeda-pro lceda-pro`, then the package
 manager (`dpkg -L` / `rpm -ql`), then the user.
 
@@ -121,6 +151,7 @@ just a younger client. The gates seen on v4.1.128:
 | Feature | Since |
 | --- | --- |
 | CLI, sessions, bridge, `doc` family | v4.1.70 |
+| `DMT_Project.waitForReady`, `DMT_EditorControl.waitForDocumentReady` | v4.1.79 |
 | Schematic Source layer (`SCH_SourcePrimitiveComponent.add` and friends) | v4.1.83 |
 | `SCH_SourcePin.getGeometry`, `LIB_Symbol.getGeometry` | v4.1.91 |
 | `LIB_Device.batchSearchDevices` | v4.1.103 |
@@ -129,6 +160,25 @@ just a younger client. The gates seen on v4.1.128:
 
 Read the gate off the `ADD since` line in `doc api --search <name>` rather than trusting this
 table.
+
+The v4.1.79 row is the one that bites: the two waits it gates are the ones `PLAYBOOK.md` §2
+tells you to use, so on a client between 4.1.70 and 4.1.79 they are simply absent. **When a
+barrier is missing, fall back to the canvas API and verify the artifact explicitly - do not
+silently read stale data.** "The method does not exist" and "the data is not ready" look the
+same downstream, and only one of them is safe to ignore.
+
+**Read the version from the API, not from the install directory.** The `version` file next to
+the executable is an installer build string (something like `v41.2.1-jlc-sa-win-x64.6`), not the
+editor version - comparing it to a gate gives nonsense. Inside a session, ask the editor:
+
+```javascript
+return eda.sys_Environment.getEditorCurrentVersion();
+```
+
+`doctor` is the cheaper check and reports `bridgeVersion`; use it when you only need to know
+whether the bridge is alive and whether `versionMatch` is true. A `versionMatch:false` means the
+CLI and the running bridge disagree - tell the user to restart the editor, and to upgrade the
+client if it persists. That is the usual cause of "it connects but behaves strangely".
 
 **PowerShell cannot capture this program's stdout.** `$x = & easyeda-pro --help` and
 `& easyeda-pro --help > out.txt` both come back empty, because the client writes through its own
@@ -159,11 +209,12 @@ headers. See `references/index.md` for the per-file map and `SOURCES.md` for the
 | What a rule means, its threshold, and the measurement behind the threshold | `references/06-pcb-rules-core.md` |
 | The review must say something about design, not just geometry (power, decoupling, high-speed, analog, RF) | `references/07-pcb-module-checklists.md` |
 | A datasheet says "keep it close" and you need to turn that into millimetres | `references/08-datasheet-layout.md` |
+| Actually placing parts, net flags and net ports on a sheet by script; Y-axis, flag orientation, the traps | `references/09-schematic-drawing.md` |
 | Verifying a board, auditing routing geometry, Windows traps, reviewing someone else's board | `PLAYBOOK.md` (field notes, **not** vendor text) |
 
-`references/01`-`05` are verbatim vendor text. `06`-`08` are written by this skill and label
+`references/01`-`05` are verbatim vendor text. `06`-`09` are written by this skill and label
 every threshold 【官】 (official), 【测】 (measured here, on a named client version) or 【惯】
-(industry practice). Do not cite `06`-`08` as vendor documentation.
+(industry practice). Do not cite `06`-`09` as vendor documentation.
 
 Ready-made payloads, runnable without the editor where possible:
 
@@ -172,6 +223,8 @@ Ready-made payloads, runnable without the editor where possible:
 | `scripts/verify_pcb.py` | open headless -> wait for tree -> open PCB -> rebuild pours -> strict DRC -> close session, one JSON verdict |
 | `scripts/verify_pcb.js` | the same editor-side logic as an `invoke` payload, for use inside a session you already have |
 | `scripts/audit_epcb2.py` | geometry and connectivity audit of a `.epcb2` with no editor: off-angle, fragments, T junctions, trace-through-body, dead stubs, side kisses, rim stops, duplicates, via-in-pad, buried tracks, nested pours, orphan teardrops |
+| `scripts/electrical_check.py` | net-topology audit of a `.epcb2` with no editor: net-name aliases, single-pin nets, shorted or redundant 0R jumpers, unpoured supply rails, floating pour islands. Reports skipped checks by name rather than passing them silently |
+| `scripts/report_html.py` | render the two JSON reports above into one self-contained HTML review: findings grouped by area, filterable, review marks per finding, exported minutes. No external URL, no CDN, opens offline |
 | `scripts/triage_drc.py` | fold a DRC report into root causes: by rule, by 5 mm zone, by net, plus a repair-loop breaker |
 | `scripts/fab_gate.py` | check a Gerber package against the project it claims to be from: outline size, drill sizes, copper layer count |
 | `scripts/export_fab.js` | Gerber / BOM / pick-and-place export plus DRC for the open PCB |
@@ -193,6 +246,22 @@ easyeda-pro mode query  # ONLINE / HALF_OFFLINE / OFFLINE
 
 `doctor` returns `connected:false` until an editor window exists. If it never turns true, the
 user has to launch the client - say so instead of downloading or installing anything yourself.
+**You can start the resident bridge without a GUI**, which is the right move for a headless
+batch and the wrong move if the user is watching the screen expecting a window:
+
+```shell
+lceda-pro --owner        # resident bridge, hidden/tray mode, no editor window
+```
+
+Measured on 4.1.128 (Windows): `--owner` is **not** in `--help` and not in `--search owner`, it
+exits 0 silently, and it takes **30-40 s** on a cold client - so wait for `doctor` to report
+`connected:true` instead of sleeping a fixed time. Afterwards a plain `open` (even without
+`--headless`) opens no window either, because the bridge is already resident. Compare that with
+a cold `open` **without** `--headless`, which does raise the full GUI in about 4 s. On this
+build a cold `open --headless true` also stayed windowless at t=3/8/20/40 s, which contradicts
+the claim in the official eprj3 skill that `--headless` only hides the render - treat
+"`--headless` is enough" as unverified, and prefer `--owner` when you need a guarantee.
+
 Not every build ships every command; if `doctor` or `doc` is absent, fall back to `--help` and
 treat the gap as a version fact rather than a mistake in your syntax.
 
@@ -227,6 +296,12 @@ it; the same file can still be *read* as an archive for a read-only audit.
 is why pour rebuild and DRC fail there with a message about the topic having no subscriber
 in that canvas. Open the PCB document first.
 
+`open` returning a `sessionId` does **not** mean the project is readable yet. The project tree
+is still building; the first `getAllPcbsInfo()` can legitimately return an empty list. Wait on
+`DMT_Project.waitForReady()` (v4.1.79+, returns `false` on timeout, accepts an optional
+`projectUuid` and `timeoutMs`, default 60000) rather than on a fixed sleep. A 1-2 s settle after
+`open` is fine as a courtesy, not as the barrier.
+
 ### 3. Do the work in batched invocations
 
 Keep sources in `.js` files and pass `--code-file`. Two different ceilings apply, and only one
@@ -249,6 +324,16 @@ A `--timeout` expiry is not a cancellation. The CLI stops waiting and returns `R
 but the code inside the editor keeps running and its late result is thrown away. So after a
 timeout you cannot assume the work did not happen - re-read the actual state (`get`,
 `getGeometry`, `session list`) before retrying, or you will apply the same change twice.
+
+**One exception has its own fixed cap.** `PCB_Document.autoRouting()` blocks and has a hard
+900-second ceiling that `--timeout` cannot override. For anything but a toy board use the job
+model instead: `startAutoRouting()`, then poll `getAutoJobStatus` / `getAutoJobLog`, and
+`cancelAutoJob` if it needs to stop.
+
+**Errors carry a `code`, so branch on that rather than on the message.** The set seen so far
+includes `DOC_QUERY_FAILED`, `INVALID_ARGS`, `REQUEST_TIMEOUT`, `VALIDATION_ERROR`,
+`CODE_TOO_LARGE`, `SESSION_NOT_FOUND`, `PARAM_INVALID`, `DOCUMENT_NOT_READY` and
+`UNSUPPORTED`. The message text changes between builds; the code is the contract.
 
 ### 4. Verify, then report
 
@@ -284,9 +369,23 @@ action      delete the 1.04 mm stub from (52.53, 15.72) to (53.57, 15.72)
 
 | Priority | Meaning | Response |
 | --- | --- | --- |
-| **P0** | The board is wrong: fails strict DRC, has ratlines, a dead stub, an orphan teardrop, a duplicate segment | Block the export. Fix before anything else. |
-| **P1** | The board works but is fragile: side kiss, rim stop, via in a small passive pad, a nested pour, a wide trace buried in its own pour | Fix in this revision if the change is local; otherwise record it as accepted risk. |
+| **P0** | The board is wrong: fails strict DRC, has ratlines, a dead stub, a nested pour, an orphan teardrop | Block the export. Fix before anything else. |
+| **P1** | The board works but is fragile: side kiss, rim stop, via in a small passive pad, a wide trace buried in its own pour, a duplicate segment | Fix in this revision if the change is local; otherwise record it as accepted risk. |
 | **P2** | Readability and consistency: off-angle segments, long diagonals, fragments, T junctions | Fix when touching that area; do not hold the board for these. |
+
+> **P0/P1/P2 is a presentation scale, not a fourth rule set.** The authority is the
+> `blocking` tuple at the bottom of `audit_epcb2.main()` — eight counts that make the script
+> exit non-zero — and `references/06-pcb-rules-core.md` documents each rule against it.
+> Every `blocking` rule is P0; every `advisory` rule is P1 or P2, split by whether a human
+> can read the board past it. If this table and the script ever disagree again, the script is
+> right and this table is the bug.
+>
+> This table previously disagreed in three places — it listed a side kiss and a rim stop as
+> P1 when both are advisory, and a nested pour as P1 when the script blocks on it. That is
+> how the HTML report first showed 7 rim stops as violations: the report's rule table was
+> written from this table instead of from the script. `tests/test_electrical_check.py::
+> TestSeverityContract` now reads the `blocking` tuple out of the source and fails the build
+> if the two drift apart.
 
 The `action` must be executable without further questions. "Check the ground plane" is not an
 action; "move C14.2 by 0.4 mm toward U3.5" is. If you cannot state the action, you have not
@@ -296,6 +395,24 @@ Sort the list P0 first. Do not compute a weighted total score: it is not compara
 boards, and `references/06-pcb-rules-core.md` records a published rule set where the same
 45-degree corner was charged under two different rule IDs and became 69% of the total.
 Report counts and findings; compare the same board before and after (`--baseline`).
+
+To hand the review to someone who will not run any of these scripts, render it:
+
+```shell
+python scripts/audit_epcb2.py      --input PCB1.epcb2 --out audit.json      --quiet
+python scripts/electrical_check.py --input PCB1.epcb2 --out electrical.json --quiet
+python scripts/report_html.py --audit audit.json --electrical electrical.json \
+                              --out review.html --board <name>
+```
+
+The HTML is one file with no external URL, so it opens from an email attachment or an
+air-gapped machine. It groups findings by area, carries the `where` and `action` for each,
+lets a reviewer mark each one confirmed/waived with a note, exports those marks as Markdown,
+and prints the skipped checks in a banner that cannot be filtered away.
+
+`examples/review-demo/` is a runnable version of the three commands above: `build.py` writes a
+synthetic board with five known findings, runs the pipeline, and leaves `review.html` behind.
+Run it to see what a report looks like before pointing the tools at a real project.
 
 **Say what you did not check.** Schematic-dependent checks - pull-up values, I2C address
 conflicts, current budget, reference-plane splits - cannot be done from a `.epcb2` alone.
@@ -567,11 +684,22 @@ lists, and it carries the PowerShell stdout caveat as a callout rather than an a
 That page sits in the *开发指南* (developer guide) section next to `stability.html`,
 `error-handling.html`, `invoke-apis.html` and the `easyeda-api-sdk` / `easyeda-format-skill`
 projects - the right place to look when a question moves from driving the CLI to writing an
-extension. The vendor also publishes its own skill at `github.com/easyeda/easyeda-cli-skill`;
-this skill covers the same ground with the full vendor guide reproduced under `references/`.
+extension.
 
-`references/01`-`05` are verbatim vendor text; nothing is added to them. `references/06`-`08`,
-`PLAYBOOK.md`
-and `scripts/` are **not** vendor text: they are measurements and engineering judgement from
-this machine, and `PLAYBOOK.md` section 10 records what was actually run and on which client
-version. When the two disagree, the client wins and `PLAYBOOK.md` is what needs fixing.
+**The vendor publishes a shelf of skills, and they are not the same skill.** The one whose
+scope overlaps this file most is `github.com/easyeda/easyeda-cli-skill` (Apache-2.0): a
+cross-platform client detector plus a 794-line guide to the same CLI. It is thinner on domain
+knowledge than this skill and stricter on process discipline, and several facts in this file
+were corrected against it - the `--search` caps, the 900-second autoroute limit, the v4.1.79
+version row, the error-code list. Two others matter for different jobs:
+`easyeda-eprj3-skill` (MIT) for authoring a project without a client, and
+`easyeda-enhanced-schematic-skill` for placing parts and net flags on a sheet, which is what
+`references/09` is built on. `SOURCES.md` has the full table with commit hashes and licences -
+check it before assuming "official" means "authoritative for your question", because it does
+not: `doc api` on the installed build always wins.
+
+`references/01`-`05` are verbatim vendor text; nothing is added to them. `references/06`-`09`,
+`PLAYBOOK.md` and `scripts/` are **not** vendor text: they are measurements and engineering
+judgement from this machine, and `PLAYBOOK.md` section 10 records what was actually run and on
+which client version. When the two disagree, the client wins and `PLAYBOOK.md` is what needs
+fixing.

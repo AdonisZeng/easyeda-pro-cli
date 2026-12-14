@@ -46,6 +46,8 @@ jobs:
       - name: Scripts are importable and self-documenting
         run: |
           python scripts/audit_epcb2.py --help
+          python scripts/electrical_check.py --help
+          python scripts/report_html.py --help
           python scripts/triage_drc.py --help
           python scripts/fab_gate.py --help
 
@@ -60,6 +62,18 @@ jobs:
           set +e
           echo "not a record stream" > "$RUNNER_TEMP/broken.epcb2"
           python scripts/audit_epcb2.py --input "$RUNNER_TEMP/broken.epcb2" --quiet
+          code=$?
+          echo "exit=$code"
+          test "$code" -eq 2
+
+      # Same contract for the electrical check: a file it cannot parse is exit 2, never a
+      # clean report. A check that silently passes on garbage is worse than no check.
+      - name: Electrical check rejects unreadable input too
+        shell: bash
+        run: |
+          set +e
+          echo "not a record stream" > "$RUNNER_TEMP/broken2.epcb2"
+          python scripts/electrical_check.py --input "$RUNNER_TEMP/broken2.epcb2" --quiet
           code=$?
           echo "exit=$code"
           test "$code" -eq 2
