@@ -13,8 +13,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.9", "3.12"]
+        include:
+          # ubuntu-latest moved to 26.04, for which actions/python-versions publishes no
+          # 3.9 build. Pin that one cell to 22.04, which still has it. The other three
+          # cells run on the current images.
+          - os: ubuntu-22.04
+            python: "3.9"
+          - os: ubuntu-latest
+            python: "3.12"
+          - os: windows-latest
+            python: "3.9"
+          - os: windows-latest
+            python: "3.12"
 
     steps:
       # v6.0.3 is the first release that initialises the workspace with the repository's
