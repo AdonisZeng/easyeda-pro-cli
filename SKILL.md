@@ -47,27 +47,62 @@ beats inferring a call from the parameter list - check for it before deriving an
 
 ## Finding the executable
 
-The binary is `easyeda-pro` (international) or `lceda-pro` (mainland). Installers do not
-reliably put it on `PATH`, so "command not found" usually means "not on PATH", not "not
-installed". Before concluding anything:
+**One product, two regional names.** 嘉立创EDA专业版 (mainland) and EasyEDA Pro
+(international) are the same application with the same CLI and the same file formats; only
+the distribution name differs. The mainland binary is `lceda-pro.exe`, the international one
+is `easyeda-pro.exe`, and the vendor's own `cli-for-ai.md` states exactly that. Either binary
+answers to the same commands, so never branch on which one you found.
 
-```shell
-command -v easyeda-pro lceda-pro
-lceda-pro --help 2>/dev/null | head -1      # prints product name and version
-ls "D:/Software/嘉立创EDA/lceda-pro"          # a common mainland install location
-```
+**Never hardcode an install path.** Installers let the user choose the directory, so the
+location differs per machine - `D:/Software/嘉立创EDA/`, `D:/lceda-pro/`, `C:/Program Files/`
+are all things this skill has seen, and that list is not exhaustive. Resolve the executable,
+then derive everything else from it. In order:
 
-On Windows those are POSIX shell builtins. The equivalents are:
+1. **`PATH`.** Many installers add their directory; try both names.
+2. **The uninstall registry.** `InstallLocation` is authoritative and survives a `PATH` that
+   was never updated.
+3. **Ask the user.** Only after 1 and 2 both fail. Never download or install the client.
 
 ```powershell
-Get-Command lceda-pro, easyeda-pro
-& lceda-pro --help | Out-String             # see the stdout trap below
-Test-Path "D:/Software/嘉立创EDA/lceda-pro/lceda-pro.exe"
+function Find-EdaClient {
+  $exe = $null
+  foreach ($n in 'easyeda-pro','lceda-pro') {
+    $c = Get-Command $n -ErrorAction SilentlyContinue
+    if ($c) { $exe = $c.Source; break }
+  }
+  if (-not $exe) {
+    $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    $hit = Get-ItemProperty $keys -ErrorAction SilentlyContinue |
+      Where-Object { $_.DisplayName -match 'EasyEDA|嘉立创EDA|立创EDA|LCEDA' -and $_.InstallLocation } |
+      Select-Object -First 1
+    if ($hit) {
+      foreach ($f in 'lceda-pro.exe','easyeda-pro.exe') {
+        $p = Join-Path $hit.InstallLocation $f
+        if (Test-Path $p) { $exe = $p; break }
+      }
+    }
+  }
+  if (-not $exe) { return $null }
+  $dir = Split-Path $exe -Parent
+  [pscustomobject]@{
+    Exe     = $exe
+    Docs    = Join-Path $dir 'docs'          # the shipped guide lives beside the binary
+    Version = (Get-Item $exe).VersionInfo.FileVersion
+    Product = (Get-Item $exe).VersionInfo.ProductName
+  }
+}
 ```
 
-If all three come up empty, stop and ask the user to install or locate the client - never
-download or install it yourself. Either way, record the version you found: every later claim
-you make is caveated by it.
+On a POSIX shell the same order is `command -v easyeda-pro lceda-pro`, then the package
+manager (`dpkg -L` / `rpm -ql`), then the user.
+
+The shipped `docs/` folder is always a sibling of the executable, so derive it - do not look
+for it at a remembered path. Its `cli-for-ai.md` is the version-floor authority.
+
+Record the `Version` and `Product` you resolved: every later claim you make is caveated by
+them, and `Product` is the only reliable way to tell which regional build you are driving.
 
 **PowerShell swallows this program's stdout** on assignment and redirection:
 `$x = & lceda-pro --help` yields an empty string, and `& lceda-pro --help > out.txt` writes

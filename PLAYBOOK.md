@@ -244,7 +244,10 @@ The CLI prints this warning itself at the bottom of `--help`. Two consequences:
 
 **Path quoting.** Build argument lists, not command strings. A path containing CJK
 characters or spaces goes through `subprocess.run([cli, ...])` untouched and through a
-shell string mangled. Install roots such as `D:/Software/嘉立创EDA/lceda-pro/` are common.
+shell string mangled. This bites immediately here, because mainland installs routinely land
+under a CJK directory (`.../嘉立创EDA/lceda-pro/`), and the installer lets the user pick the
+root - so treat the path as unknown input, never as a constant. Resolve it at runtime
+(`SKILL.md`, "Finding the executable") and pass it as a list element.
 
 **Console encoding.** Writing JSON with `encoding="utf-8"` and then printing it to a GBK
 console raises `UnicodeEncodeError` *after* the work succeeded. `verify_pcb.py` writes files

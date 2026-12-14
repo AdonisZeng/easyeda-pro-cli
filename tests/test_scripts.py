@@ -499,6 +499,23 @@ class TestCliDiscovery(unittest.TestCase):
     def test_missing_executable_returns_none(self):
         self.assertIsNone(verify_pcb.find_cli("/definitely/not/here/lceda-pro"))
 
+    def test_no_hardcoded_install_paths_are_guessed(self):
+        """Discovery must not enumerate drive letters or vendor directory names.
+
+        The install root is chosen by the user, so a hardcoded guess finds a default
+        install and silently misses every other one. The uninstall registry is the
+        replacement; this test pins the absence of the guess, not the registry lookup,
+        because the registry only exists on a machine that has the client installed.
+        """
+        source = (Path(verify_pcb.__file__)).read_text(encoding="utf-8")
+        for guess in ('"D:/"', '"C:/"', '"E:/"', "/opt/lceda-pro"):
+            self.assertNotIn(guess, source, f"hardcoded install root came back: {guess}")
+
+    def test_registry_lookup_is_windows_only_and_never_raises(self):
+        """It must return None rather than raise on a platform without winreg."""
+        result = verify_pcb._find_cli_windows_registry()
+        self.assertTrue(result is None or Path(result).exists())
+
     def test_epro2_is_rejected_before_spawning_anything(self):
         result = verify_pcb.open_project("ignored", Path("Board.epro2"), timeout=1)
         self.assertFalse(result["ok"])

@@ -104,16 +104,21 @@ else's project.
 
 ## The installed client ships a different, shorter guide
 
-The docs folder sits next to whatever executable the installer produced - on this machine
-`D:/lceda-pro/` for client v4.1.128, elsewhere the common `D:/Software/嘉立创EDA/` or
-`C:/Program Files/` layout. Locate it from the resolved executable, not from a hardcoded path:
+The `docs/` folder is a sibling of the executable. There is no fixed install path - the
+installer lets the user choose it, so resolve the executable first and derive `docs/` from
+it; `SKILL.md` ("Finding the executable") carries the lookup order (`PATH`, then the
+uninstall registry, then ask the user). The three files below are what that folder contains,
+independent of where it landed:
 
 | File | Role |
 | --- | --- |
 | `cli-for-ai.md` (94 lines) | The vendor's AI-facing guide. Deliberately does **not** list commands, APIs or examples; it teaches discovery (`--help`, `--search`, `doc`) and states the version floor v4.1.70 |
 | `easyeda-cli.md` | Human-oriented CLI reference (双语) |
 | `easyeda-format.md` | Design file-format reference (双语) |
-| `../lceda-pro.exe` | The actual binary; `easyeda-pro` is the international name for the same thing |
+
+The binary one level up is `lceda-pro.exe` (mainland) or `easyeda-pro.exe` (international) -
+the same application under two regional names, not a product and its alias. `ProductName` in
+the executable's version metadata reports which build you actually have.
 
 This is a materially different document from the online guide reproduced in `references/`,
 not a newer copy of it. The online guide is concrete and example-rich but ages; the shipped

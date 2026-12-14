@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -47,7 +48,17 @@ EXIT_BROKEN = 2
 
 
 def find_cli(explicit: Optional[str] = None) -> Optional[str]:
-    """Locate the CLI: explicit flag, then PATH, then the common mainland install roots."""
+    """Locate the CLI: explicit flag, then PATH, then the Windows uninstall registry.
+
+    The install directory is chosen by the user, so there is no fixed path to guess. An
+    earlier version of this function enumerated `D:/`, `C:/`, `E:/` and a handful of vendor
+    directory names; that finds a default install and silently misses everything else, which
+    is worse than not looking at all. The uninstall registry records the real location for
+    every installer that writes one, and costs one query.
+
+    POSIX has no equivalent registry, so there the order ends at PATH and the caller is told
+    to pass `--cli` explicitly (see the error message in main()).
+    """
     if explicit:
         return explicit if Path(explicit).exists() else None
 
@@ -56,24 +67,68 @@ def find_cli(explicit: Optional[str] = None) -> Optional[str]:
         if found:
             return found
 
-    candidates: List[Path] = []
     if os.name == "nt":
-        for env_name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
-            root = os.environ.get(env_name)
-            if not root:
-                continue
-            for vendor in ("嘉立创EDA", "EasyEDA", "LCEDA"):
-                candidates.append(Path(root) / vendor / "lceda-pro" / "lceda-pro.exe")
-        for drive in ("D:/", "C:/", "E:/"):
-            for vendor in ("嘉立创EDA", "EasyEDA"):
-                candidates.append(Path(drive) / "Software" / vendor / "lceda-pro" / "lceda-pro.exe")
-    else:
-        candidates.append(Path("/opt/lceda-pro/lceda-pro"))
+        found = _find_cli_windows_registry()
+        if found:
+            return found
 
-    for path in candidates:
-        if path.exists():
-            return str(path)
     return None
+
+
+def _find_cli_windows_registry() -> Optional[str]:
+    """Read InstallLocation from the uninstall keys. No third-party dependencies."""
+    try:
+        import winreg
+    except ImportError:  # not Windows, or a stripped build
+        return None
+
+    roots = [
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+    ]
+    vendor_re = re.compile(r"EasyEDA|嘉立创EDA|立创EDA|LCEDA", re.IGNORECASE)
+
+    for hive, subkey in roots:
+        try:
+            key = winreg.OpenKey(hive, subkey)
+        except OSError:
+            continue
+        with key:
+            index = 0
+            while True:
+                try:
+                    child_name = winreg.EnumKey(key, index)
+                except OSError:
+                    break
+                index += 1
+                try:
+                    child = winreg.OpenKey(key, child_name)
+                except OSError:
+                    continue
+                with child:
+                    display = _reg_value(child, "DisplayName")
+                    location = _reg_value(child, "InstallLocation")
+                if not display or not location or not vendor_re.search(display):
+                    continue
+                for exe in ("lceda-pro.exe", "easyeda-pro.exe"):
+                    candidate = Path(location) / exe
+                    if candidate.exists():
+                        return str(candidate)
+    return None
+
+
+def _reg_value(key, name: str) -> Optional[str]:
+    """Read one string value, or None if it is missing or not a string."""
+    import winreg
+
+    try:
+        value, kind = winreg.QueryValueEx(key, name)
+    except OSError:
+        return None
+    if kind != winreg.REG_SZ or not isinstance(value, str):
+        return None
+    return value
 
 
 def run_cli(cli: str, args: List[str], timeout: float) -> Dict[str, Any]:
