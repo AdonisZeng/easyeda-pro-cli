@@ -1,0 +1,31 @@
+{"type": "DOCHEAD", "ticket": 1}||{"docType": "FOOTPRINT", "uuid": "fp1"}|
+{"type": "ATTR", "ticket": 1}||{"parentId": "", "key": "Name", "value": "SOIC-8"}|
+{"type": "DOCHEAD", "ticket": 1}||{"docType": "PCB", "uuid": "pcb1"}|
+{"type": "LAYER", "ticket": 1}||{"layerId": 1, "layerType": "TOP", "layerName": "Top Layer", "use": true}|
+{"type": "LAYER", "ticket": 1}||{"layerId": 2, "layerType": "BOTTOM", "layerName": "Bottom Layer", "use": true}|
+{"type": "LINE", "ticket": 1, "id": "L0"}||{"netName": "VCC3V3", "layerId": 1, "startX": 0, "startY": 0, "endX": 2000, "endY": 0, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L1"}||{"netName": "VCC3V3", "layerId": 1, "startX": 2000, "startY": 0, "endX": 2000, "endY": 300, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L2"}||{"netName": "VCC3V3", "layerId": 1, "startX": 2000, "startY": 300, "endX": 0, "endY": 300, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L3"}||{"netName": "VCC3V3", "layerId": 1, "startX": 0, "startY": 300, "endX": 0, "endY": 0, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L4"}||{"netName": "SPI_MOSI", "layerId": 1, "startX": 0, "startY": 1000, "endX": 1414, "endY": 2414, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L5"}||{"netName": "SPI_MOSI", "layerId": 1, "startX": 1414, "startY": 2414, "endX": 3000, "endY": 2414, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L6"}||{"netName": "SPI_MOSI", "layerId": 1, "startX": 3000, "startY": 2414, "endX": 3000, "endY": 1000, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L7"}||{"netName": "SPI_MOSI", "layerId": 1, "startX": 3000, "startY": 1000, "endX": 0, "endY": 1000, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L8"}||{"netName": "GND", "layerId": 1, "startX": 0, "startY": 4000, "endX": 1000, "endY": 4070, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L9"}||{"netName": "GND", "layerId": 1, "startX": 1000, "startY": 4070, "endX": 2000, "endY": 4000, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L10"}||{"netName": "GND", "layerId": 1, "startX": 2000, "startY": 4000, "endX": 0, "endY": 4000, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L11"}||{"netName": "VBUS", "layerId": 1, "startX": 5000, "startY": 0, "endX": 5000, "endY": 2000, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L12"}||{"netName": "VBUS", "layerId": 1, "startX": 5000, "startY": 2000, "endX": 5000, "endY": 3000, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L13"}||{"netName": "VBUS", "layerId": 1, "startX": 5000, "startY": 2000, "endX": 5000, "endY": 3000, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L14"}||{"netName": "VBUS", "layerId": 1, "startX": 5000, "startY": 3000, "endX": 5000, "endY": 4000, "width": 10}|
+{"type": "LINE", "ticket": 1, "id": "L15"}||{"netName": "VBUS", "layerId": 1, "startX": 5000, "startY": 4000, "endX": 5000, "endY": 5000, "width": 10}|
+{"type": "VIA", "ticket": 1, "id": "V0"}||{"netName": "VCC3V3", "centerX": 2000, "centerY": 0, "holeDiameter": 12, "viaDiameter": 24}|
+{"type": "VIA", "ticket": 1, "id": "V1"}||{"netName": "VCC3V3", "centerX": 0, "centerY": 300, "holeDiameter": 12, "viaDiameter": 24}|
+{"type": "VIA", "ticket": 1, "id": "V2"}||{"netName": "SPI_MOSI", "centerX": 3000, "centerY": 2414, "holeDiameter": 12, "viaDiameter": 24}|
+{"type": "VIA", "ticket": 1, "id": "V3"}||{"netName": "SPI_MOSI", "centerX": 0, "centerY": 1000, "holeDiameter": 12, "viaDiameter": 24}|
+{"type": "VIA", "ticket": 1, "id": "V4"}||{"netName": "GND", "centerX": 2000, "centerY": 4000, "holeDiameter": 12, "viaDiameter": 24}|
+{"type": "VIA", "ticket": 1, "id": "V5"}||{"netName": "GND", "centerX": 0, "centerY": 4000, "holeDiameter": 12, "viaDiameter": 24}|
+{"type": "VIA", "ticket": 1, "id": "V6"}||{"netName": "VBUS", "centerX": 5000, "centerY": 0, "holeDiameter": 12, "viaDiameter": 24}|
+{"type": "VIA", "ticket": 1, "id": "V7"}||{"netName": "VBUS", "centerX": 5000, "centerY": 5000, "holeDiameter": 12, "viaDiameter": 24}|
+{"type": "POUR", "ticket": 1, "id": "P0"}||{"netName": "GND", "layerId": 15, "width": 8, "name": "P", "path": [[-800, -800, "L", 7000, -800, 7000, 6000, -800, 6000, -800, -800]], "pourType": {"pourType": "SOLID", "fineness": 8}}|
+{"type": "POUR", "ticket": 1, "id": "P1"}||{"netName": "VCC5V", "layerId": 16, "width": 8, "name": "P", "path": [[100, 100, "L", 400, 100, 400, 400, 100, 400, 100, 100]], "pourType": {"pourType": "SOLID", "fineness": 8}}|
