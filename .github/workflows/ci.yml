@@ -17,9 +17,13 @@ jobs:
         python: ["3.9", "3.12"]
 
     steps:
-      - uses: actions/checkout@v4
+      # v6.0.3 is the first release that initialises the workspace with the repository's
+      # own object format. This repository is SHA-256 (`git rev-parse --show-object-format`),
+      # and every checkout below v6.0.3 creates a SHA-1 workspace and then dies at the fetch
+      # step with "couldn't find remote ref <64-hex sha>" - before any test runs.
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
 
