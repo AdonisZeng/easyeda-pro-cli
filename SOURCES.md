@@ -47,6 +47,22 @@ easyeda-pro doc api         # API surface actually shipped
 easyeda-pro doc format      # design-format actually shipped
 ```
 
+## What is *not* in `references/`
+
+`references/` is verbatim vendor text and stays that way - every file header carries the
+URL, retrieval date and hash, and no engineering advice is mixed into it.
+
+Two other layers exist and are explicitly **not** vendor text:
+
+| Layer | Contents | Provenance |
+| --- | --- | --- |
+| `PLAYBOOK.md` | Verification loop, geometry-audit judgement, Windows/PowerShell traps, session and format facts, board-review output format | Measured on this machine against client 4.1.123; section 10 of the file records exactly what was run |
+| `scripts/` | `verify_pcb.py` / `verify_pcb.js` (pour rebuild + strict DRC), `audit_epcb2.py` (offline geometry audit), `export_fab.js` (Gerber/BOM/PnP) | Written against `doc api` signatures on the installed client, then exercised end to end |
+
+When `PLAYBOOK.md` and the client disagree, the client wins and the playbook is the file
+that needs fixing. When `references/` and the client disagree, the same is true - but the
+fix there is to re-download the vendor document and regenerate the hashes, not to edit the
+reproduced text.
 
 ## The installed client ships a different, shorter guide
 

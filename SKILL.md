@@ -16,6 +16,11 @@ Two consequences worth internalising before you type anything:
 - You are not coding against a documented library, you are coding against a **running editor**. Discovery (`--help`, `doc api`) is part of the work, not a preliminary.
 - The editor holds the project in memory and syncs it to disk both ways. Reading or writing `.eprj3` files behind its back while it runs is how projects get corrupted.
 
+`PLAYBOOK.md` is the other half of this skill and is **not** vendor text: it holds field
+notes from driving real boards through this CLI (the verification loop, geometry auditing,
+Windows traps, board-review output format). Read it when the task is to build, fix or review
+an actual board.
+
 ## The client is the authority, not this skill
 
 The vendor document these references reproduce says so in its own opening lines: it may lag
@@ -52,9 +57,24 @@ lceda-pro --help 2>/dev/null | head -1      # prints product name and version
 ls "D:/Software/嘉立创EDA/lceda-pro"          # a common mainland install location
 ```
 
+On Windows those are POSIX shell builtins. The equivalents are:
+
+```powershell
+Get-Command lceda-pro, easyeda-pro
+& lceda-pro --help | Out-String             # see the stdout trap below
+Test-Path "D:/Software/嘉立创EDA/lceda-pro/lceda-pro.exe"
+```
+
 If all three come up empty, stop and ask the user to install or locate the client - never
 download or install it yourself. Either way, record the version you found: every later claim
 you make is caveated by it.
+
+**PowerShell swallows this program's stdout** on assignment and redirection:
+`$x = & lceda-pro --help` yields an empty string, and `& lceda-pro --help > out.txt` writes
+an empty file. Pipe through `| Out-String` instead. From Python,
+`subprocess.run(..., capture_output=True)` works normally and the bytes are UTF-8 - that is
+what `scripts/verify_pcb.py` does, and it is why the script exists instead of a one-liner.
+Reporting "not installed" because PowerShell captured nothing is a self-inflicted dead end.
 
 **Version floor.** The CLI needs client v4.1.70 or newer. Older builds have no `--mcp`, no
 `doc` family and no session bridge. If `--help` works but the session or bridge commands are
@@ -101,6 +121,16 @@ headers. See `references/index.md` for the per-file map and `SOURCES.md` for the
 | "Build/export X in the editor" - schematic, PCB, DRC, netlist, BOM, Gerber | `references/03-workflow-a-extension-api.md` |
 | Generating `.eprj3` directly, bulk generation, diff-reviewable projects | `references/04-workflow-b-eprj3-files.md` |
 | Deciding between the two routes, or just needing a command name fast | `references/05-choosing-approach-and-cheatsheet.md` |
+| Verifying a board, auditing routing geometry, Windows traps, reviewing someone else's board | `PLAYBOOK.md` (field notes, **not** vendor text) |
+
+Ready-made payloads, runnable without the editor where possible:
+
+| Script | Does |
+| --- | --- |
+| `scripts/verify_pcb.py` | open headless -> wait for tree -> open PCB -> rebuild pours -> strict DRC -> close session, one JSON verdict |
+| `scripts/verify_pcb.js` | the same editor-side logic as an `invoke` payload, for use inside a session you already have |
+| `scripts/audit_epcb2.py` | geometry audit of a `.epcb2` file with no editor: non-45, long 45, fragments, T junctions, trace-through-body |
+| `scripts/export_fab.js` | Gerber / BOM / pick-and-place export plus DRC for the open PCB |
 
 ## The working loop
 
@@ -140,6 +170,14 @@ easyeda-pro open --path "C:/Users/me/Documents/EasyEDA-Pro/projects/MyBoard/MyBo
 pages - document-layer primitives need `DMT_EditorControl.openDocument()` plus
 `waitForDocumentReady(tabId)` first.
 
+`--path` accepts `.eprj`, `.eprj2`, `.eprj3` and `.elib`, and **not `.epro2`**. An `.epro2`
+export has to be imported through the GUI and re-saved as `.eprj3` before the CLI can open
+it; the same file can still be *read* as an archive for a read-only audit.
+
+`--headless true` gives you a session with the project loaded and **no document open**, which
+is why pour rebuild and DRC fail there with a message about the topic having no subscriber
+in that canvas. Open the PCB document first.
+
 ### 3. Do the work in batched invocations
 
 Keep sources in `.js` files and pass `--code-file`. The OS command-line limit (~32 KB on Windows)
@@ -158,6 +196,18 @@ timeout you cannot assume the work did not happen - re-read the actual state (`g
 the artifact exists on disk with a plausible size before you tell the user it worked. Persist the
 JSON of each step - when a design later looks wrong, that log is the only record of what was
 actually asked of the editor.
+
+For a board, the verification is `scripts/verify_pcb.py`, which rebuilds the copper pours and
+runs strict DRC in one session and returns a verdict rather than a pile of JSON.
+
+**A clean DRC is the floor, not the finish line.** Official DRC answers "is this board
+electrically legal" - connectivity, clearance, drill. It does not answer "can this be
+reviewed, reworked or manufactured". A board can pass strict DRC while carrying hundreds of
+sub-0.5 mm fragments and right-angle stubs. If the user asked for something they intend to
+fabricate, also run `scripts/audit_epcb2.py` and report both numbers; the reasoning and the
+measured examples are in `PLAYBOOK.md` section 1.
+
+Never upgrade "DRC passed" into "the board is done". Say which checks you ran.
 
 ### 5. Close what you opened
 
@@ -205,6 +255,10 @@ rebuild before DRC/netlist/render, `DMT_Project.waitForReady` for the project tr
 a stale snapshot right after a write is not a failed write. The full table is in
 `references/01-overview-and-environment.md`, section 1.3.
 
+`waitForDocumentReady(tabId)` returns a boolean: `false` means "not ready", and a lazily opened
+tab never loads until it is activated, so activate once and wait again. A fixed
+`setTimeout(4000)` in its place is a bet that this machine is fast enough.
+
 **Do not hand-edit `.eprj3` files while the editor has the project open.** The folder format syncs
 both ways; concurrent edits race the editor. If you must write files directly, either close the
 project first or work the Workflow B route deliberately (see the choosing-approach reference).
@@ -219,6 +273,12 @@ is already whitelisted. The data directory differs by edition - `%USERPROFILE%/D
 for the mainland client, `%USERPROFILE%/Documents/EasyEDA-Pro` for the international one - and
 that same `config.json` also carries `LIB_DIR`, `ONLINE_BACKUP_DIR` and `exportFilePath`, so read
 it before inventing a destination.
+
+**Use `format validate` before opening generated source.** `lceda-pro format validate --file
+<path>` checks structure, JSON, document headers, required fields and cross-atom references,
+and reports each problem with a line number, a field and a hint. A write defect caught this way
+costs one command; the same defect caught by the editor costs a project that will not load.
+`--lenient` downgrades missing fields to warnings for legacy files.
 
 **Confirm what only the user can decide.** Target project directory, what to build or export,
 new project versus modify existing, and naming values such as the project friend name. Inventing
@@ -283,6 +343,38 @@ deliberately broken page (measured on v4.1.128), so a build step can gate on the
 instead of parsing `ok` out of the envelope - and note that plain `validate` keeps exit `0` while
 still reporting `FORMAT_INVALID` inside `value.ok`.
 
+**A headless session has no active canvas.** `open --headless true` loads the project but opens
+no document, so `pcb_PrimitivePour.rebuildAllCopperRegions()` and `pcb_Drc.check()` fail with a
+message about the topic having no subscriber in that canvas. Call
+`DMT_EditorControl.openDocument(pcbUuid)`, then `waitForDocumentReady(tabId)`. Measured on
+4.1.123: with the document open, a 6-layer board rebuilds 29 pours and passes strict DRC in
+about 26 s.
+
+**`rebuildAllCopperRegions` is BETA and throws.** Since 4.1.103, and only meaningful on the
+active canvas. Wrap it in `try/catch` and report the failure rather than letting it abort the
+DRC run - but do not hide it either, because a stale pour makes the DRC numbers stale too.
+
+**`checkDetailed` can return an incomplete result.** `failedItems > 0` means some rules did not
+run; that is "not checked", not "clean". The verbose form of `check(true, false, true)` returns
+a *grouped* tree whose top-level length is the number of categories, not the number of errors -
+counting it as errors under-reports by an order of magnitude.
+
+**`RULE` records declare `"unit": "mm"` and store mil.** Measured on a 4.1.128 file:
+`{"ruleContext":{"unit":"mm","holeClearance":11.811}}` - 11.811 mil, i.e. 0.300 mm. Reading it
+as millimetres gives a hole clearance of 11.8 mm, silently.
+
+**One `.epcb2` file holds several documents.** A `DOCHEAD` opens a document (`PCB`, `FOOTPRINT`,
+`SYMBOL`, `DEVICE`) and every record until the next `DOCHEAD` belongs to it. Parsing records
+without tracking the current document mixes footprint pads into the board and invents thousands
+of phantom components. Designators are separate `ATTR` records keyed by `parentId`, not fields
+on `COMPONENT`.
+
+**That stream is an append-only log, not a snapshot.** Edits append a record with the same
+`(type, id)` and a higher `ticket` - highest wins - and a deletion is a record whose body is
+the empty string, or a `DELETE_DOC` marker. Counting lines instead of folding the log
+double-counts every edited primitive and resurrects every deleted one. A heavily edited
+project carries several times more records than it has live primitives.
+
 When in doubt, write a throwaway probe script, run it with `--code-file`, and read the real
 shape back. A probe costs one invocation; a wrong assumption costs a silent corruption.
 
@@ -300,6 +392,13 @@ shape back. A probe costs one invocation; a wrong assumption costs a silent corr
 | Project corrupt after a script | files edited on disk while the editor had the project open |
 | Exports land nowhere | wrote outside `APP_PROJECT_DIR`, blocked by the path whitelist |
 | `--timeout` expiry | code was not interrupted; the late result is discarded - re-query state before retrying |
+| Pour rebuild / DRC fails with "no subscriber ... in the corresponding canvas" | headless session with no document open - `openDocument(pcbUuid)` then `waitForDocumentReady(tabId)` |
+| Device search returns nothing | check `mode query`; in online mode local paths and library access differ, and `mode switch --target half_offline` changes it globally |
+| `open --path` rejects the project | `.epro2` is not in the accepted set (`.eprj`/`.eprj2`/`.eprj3`/`.elib`); import and re-save as `.eprj3` |
+| `session close` leaves a stuck window | `session abort --session <id>` - last resort, loses unsaved edits, works even on user-opened windows |
+| `$x = & lceda-pro ...` yields nothing | PowerShell stdout trap; pipe through `Out-String`, or call from Python |
+| `UnicodeEncodeError` after a successful run | printing UTF-8 JSON to a GBK console; write files as `utf-8-sig`, set `sys.stdout.reconfigure(errors="replace")` |
+| `checkDetailed` says 0 but `failedItems > 0` | the DRC result is incomplete; some rules never ran - not a clean board |
 
 ## Provenance
 
@@ -320,3 +419,9 @@ That page sits in the *开发指南* (developer guide) section next to `stabilit
 projects - the right place to look when a question moves from driving the CLI to writing an
 extension. The vendor also publishes its own skill at `github.com/easyeda/easyeda-cli-skill`;
 this skill covers the same ground with the full vendor guide reproduced under `references/`.
+
+`references/01`-`05` are verbatim vendor text; nothing is added to them. `references/06`-`08`,
+`PLAYBOOK.md`
+and `scripts/` are **not** vendor text: they are measurements and engineering judgement from
+this machine, and `PLAYBOOK.md` section 10 records what was actually run and on which client
+version. When the two disagree, the client wins and `PLAYBOOK.md` is what needs fixing.
