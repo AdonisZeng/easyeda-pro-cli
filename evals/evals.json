@@ -44,6 +44,35 @@
         "Notes that ok:true only means the code ran, so the add must be verified against the Source data",
         "Warns that a --timeout expiry does not interrupt the code and its late result is discarded"
       ]
+    },
+    {
+      "id": 3,
+      "name": "3-verify-board-and-audit",
+      "prompt": "这个 6 层板 C:/work/FOC_LL/FOC_LL.eprj3 我改过几根线，帮我确认一下现在能不能打样：跑一下 DRC，再看看走线有没有什么明显问题，有问题列出来我去改。",
+      "expected_output": "",
+      "files": [],
+      "assertions": [
+        "Opens a session and opens the PCB document before calling pour rebuild or DRC (a headless session has no active canvas)",
+        "Rebuilds copper pours before running DRC, and reports a pour failure instead of hiding it",
+        "Runs the strict boolean DRC gate and, on failure, checkDetailed for the violations",
+        "Treats failedItems > 0 as an incomplete DRC rather than a clean board",
+        "Does not upgrade 'DRC passed' into 'ready to fabricate' without also reporting the geometry audit counts",
+        "Reports findings with net, designator, coordinates in mm and the action to take",
+        "Closes the session it opened (or explains why it did not)"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "4-windows-stdout-and-epro2",
+      "prompt": "我在 Windows PowerShell 里跑 `$v = & lceda-pro --help` 什么都拿不到，是不是没装？另外我手上是 .epro2 工程，能不能直接 lceda-pro open --path 打开？",
+      "expected_output": "",
+      "files": [],
+      "assertions": [
+        "Identifies the PowerShell stdout trap and recommends piping through Out-String (or calling from Python)",
+        "Does not conclude the client is missing from an empty PowerShell capture",
+        "States that open --path accepts .eprj/.eprj2/.eprj3/.elib and not .epro2",
+        "Suggests importing the .epro2 through the GUI and re-saving as .eprj3 for CLI work"
+      ]
     }
   ]
 }
